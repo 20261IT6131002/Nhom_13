@@ -14,8 +14,10 @@ from event_manager.database import (
     DatabaseAuthenticationError,
     DatabaseClient,
     DatabaseDriverError,
+    DatabaseDuplicateError,
     DatabaseNotFoundError,
     DatabaseOperationError,
+    DatabaseReferenceError,
     DatabaseUnavailableError,
 )
 
@@ -150,6 +152,98 @@ class DatabaseClientTests(unittest.TestCase):
             self.client.inspect()
 
         self.connection.close.assert_called_once_with()
+
+    def test_transaction_commits_and_closes_on_success(self) -> None:
+        with self.client.transaction() as connection:
+            self.assertIs(connection, self.connection)
+            connection.commit.assert_not_called()
+
+        self.connection.start_transaction.assert_called_once_with()
+        self.connection.commit.assert_called_once_with()
+        self.connection.rollback.assert_not_called()
+        self.connection.close.assert_called_once_with()
+
+    def test_transaction_rolls_back_business_error(self) -> None:
+        error = ValueError("invalid operation")
+        with self.assertRaises(ValueError) as raised:
+            with self.client.transaction():
+                raise error
+
+        self.assertIs(raised.exception, error)
+        self.connection.commit.assert_not_called()
+        self.connection.rollback.assert_called_once_with()
+        self.connection.close.assert_called_once_with()
+
+    def test_transaction_rolls_back_connector_error(self) -> None:
+        with self.assertRaises(DatabaseUnavailableError):
+            with self.client.transaction():
+                raise FakeConnectorError(2013)
+
+        self.connection.commit.assert_not_called()
+        self.connection.rollback.assert_called_once_with()
+        self.connection.close.assert_called_once_with()
+
+    def test_transaction_rolls_back_commit_failure(self) -> None:
+        self.connection.commit.side_effect = FakeConnectorError(2013)
+
+        with self.assertRaises(DatabaseUnavailableError):
+            with self.client.transaction():
+                pass
+
+        self.connection.rollback.assert_called_once_with()
+        self.connection.close.assert_called_once_with()
+
+    def test_transaction_preserves_error_when_rollback_fails(self) -> None:
+        self.connection.rollback.side_effect = FakeConnectorError(2013)
+        error = ValueError("original error")
+
+        with self.assertRaises(ValueError) as raised:
+            with self.client.transaction():
+                raise error
+
+        self.assertIs(raised.exception, error)
+        self.connection.close.assert_called_once_with()
+
+    def test_transaction_handles_start_failure(self) -> None:
+        self.connection.start_transaction.side_effect = FakeConnectorError(
+            2013
+        )
+
+        with self.assertRaises(DatabaseUnavailableError):
+            with self.client.transaction():
+                self.fail("Transaction body must not run")
+
+        self.connection.commit.assert_not_called()
+        self.connection.rollback.assert_called_once_with()
+        self.connection.close.assert_called_once_with()
+
+    def test_transaction_handles_connection_failure(self) -> None:
+        self.connector.connect.side_effect = FakeConnectorError(2003)
+
+        with self.assertRaises(DatabaseUnavailableError):
+            with self.client.transaction():
+                self.fail("Transaction body must not run")
+
+        self.connection.commit.assert_not_called()
+        self.connection.rollback.assert_not_called()
+
+    def test_transaction_rolls_back_interruption(self) -> None:
+        with self.assertRaises(KeyboardInterrupt):
+            with self.client.transaction():
+                raise KeyboardInterrupt
+
+        self.connection.rollback.assert_called_once_with()
+        self.connection.close.assert_called_once_with()
+
+    def test_translates_constraint_errors_without_raw_details(self) -> None:
+        for code, error_type in (
+            (1062, DatabaseDuplicateError), (1451, DatabaseReferenceError),
+        ):
+            with self.subTest(code=code):
+                connector = make_failing_connector(code)
+                with self.assertRaises(error_type) as raised:
+                    DatabaseClient(make_config(), connector).inspect()
+                self.assertNotIn("connector error", str(raised.exception))
 
     def test_translates_authentication_error(self) -> None:
         connector = make_failing_connector(1045)

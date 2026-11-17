@@ -1,4 +1,4 @@
-"""Mở kết nối MySQL và thực hiện kiểm tra chỉ đọc."""
+"""Quản lý kết nối, transaction và kiểm tra MySQL."""
 
 from __future__ import annotations
 
@@ -50,6 +50,14 @@ class DatabaseNotFoundError(DatabaseError):
 
 class DatabaseOperationError(DatabaseError):
     """MySQL trả về lỗi chưa được phân loại cụ thể."""
+
+
+class DatabaseDuplicateError(DatabaseError):
+    """Dữ liệu vi phạm ràng buộc duy nhất."""
+
+
+class DatabaseReferenceError(DatabaseError):
+    """Dữ liệu đang được bản ghi khác tham chiếu."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +131,20 @@ class DatabaseClient:
                 with suppress(connector.Error):
                     connection.close()
 
+    @contextmanager
+    def transaction(self) -> Iterator[Any]:
+        """Commit khi thành công, rollback khi lỗi và luôn đóng kết nối."""
+        connector = self._get_connector()
+        with self.connection() as connection:
+            try:
+                connection.start_transaction()
+                yield connection
+                connection.commit()
+            except BaseException:
+                with suppress(connector.Error):
+                    connection.rollback()
+                raise
+
     def inspect(self) -> DatabaseInfo:
         """Đọc phiên bản server, database hiện tại và tên các bảng cơ sở."""
         with self.connection() as connection:
@@ -162,6 +184,12 @@ class DatabaseClient:
 def _translate_connector_error(error: Exception) -> DatabaseError:
     """Chuyển lỗi kỹ thuật của connector thành thông báo an toàn, dễ hiểu."""
     error_number = getattr(error, "errno", None)
+    if error_number == 1062:
+        return DatabaseDuplicateError("Dữ liệu bị trùng với bản ghi đã có.")
+    if error_number == 1451:
+        return DatabaseReferenceError(
+            "Dữ liệu đang được bản ghi khác sử dụng."
+        )
     if error_number in AUTHENTICATION_ERROR_CODES:
         return DatabaseAuthenticationError(
             "MySQL từ chối đăng nhập hoặc tài khoản không có quyền truy cập. "
@@ -178,5 +206,5 @@ def _translate_connector_error(error: Exception) -> DatabaseError:
             "Hãy kiểm tra server đang chạy, DB_HOST và DB_PORT."
         )
     return DatabaseOperationError(
-        "MySQL trả về lỗi khi mở kết nối hoặc thực hiện truy vấn kiểm tra."
+        "MySQL trả về lỗi khi kết nối hoặc thực hiện thao tác dữ liệu."
     )

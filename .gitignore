@@ -11,6 +11,8 @@ venv/
 .env
 .env.*
 !.env.example
+!.env.test.example
+/work/mysql-test/
 
 # Test, type-checking and coverage output
 .pytest_cache/

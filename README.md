@@ -1,12 +1,13 @@
 # Nhom_13
 Ứng dụng Quản lý Sự kiện với Tkinter và MySQL
 
-## Trạng thái hiện tại - Phase 1B.3
+## Trạng thái hiện tại - Phase 1C.1
 
 Ứng dụng có bộ khung desktop bằng Tkinter/ttk, thanh điều hướng và lớp kết nối
 MySQL. Lệnh kiểm tra database đọc cấu hình, kết nối server và đối chiếu tên các
-bảng với danh sách yêu cầu của schema SQL. Chưa triển khai CRUD, gửi email hoặc
-tích hợp truy vấn database vào giao diện.
+bảng với danh sách yêu cầu của schema SQL. Backend Venues đã có model,
+repository, service và transaction cho CRUD địa điểm. Chưa tích hợp backend
+vào giao diện, chưa triển khai nghiệp vụ sự kiện hoặc gửi email.
 
 ## Yêu cầu môi trường
 
@@ -139,6 +140,62 @@ tra này không thử ghi dữ liệu để xác minh các quyền ghi.
 ## Phạm vi chưa triển khai
 
 - Lớp kết nối MySQL chưa được gọi từ giao diện Tkinter.
-- Chưa có chức năng CRUD.
+- Chưa có CRUD trên giao diện; backend hiện chỉ có nghiệp vụ địa điểm.
 - Chưa gửi email thật.
 - Chưa có dữ liệu mẫu hoặc số liệu thống kê giả lập.
+
+## Backend Venues - Phase 1C.1
+
+- `Venue` và `VenueInput` là dataclass bất biến; dữ liệu nhập được chuẩn hóa
+  khoảng trắng và kiểm tra kiểu, độ dài, giới hạn số theo schema hiện tại.
+- `VenueRepository` chứa SQL có tham số, sử dụng connection do service cấp.
+- `VenueService` hỗ trợ xem chi tiết/danh sách, tìm theo tên hoặc địa chỉ,
+  lọc trạng thái, thêm, sửa, xóa có điều kiện và ngừng/kích hoạt địa điểm.
+- `DatabaseClient.transaction()` commit khi thành công, rollback khi lỗi và
+  đóng connection. Cursor do repository quản lý và đóng sau từng truy vấn.
+- Không cho xóa địa điểm có sự kiện tham chiếu ở bất kỳ trạng thái nào.
+- Khi giảm sức chứa, khóa địa điểm và các sự kiện `draft`/`scheduled`, đọc các
+  đăng ký chưa hủy bằng truy vấn khóa rồi kiểm tra trước khi cập nhật.
+- Ngừng hoạt động chỉ thay đổi địa điểm, không sửa các sự kiện đã tồn tại.
+  Service có bước kiểm tra lựa chọn địa điểm cho sự kiện mới; khi xây dựng
+  nghiệp vụ sự kiện, phải kiểm tra lại trạng thái trong transaction lưu.
+
+Interface, lỗi nghiệp vụ và hướng dẫn tích hợp được ghi tại
+[Bàn giao backend Venues](docs/venues-backend.md).
+
+Kết quả kiểm thử Phase 1C.1 do người dùng xác nhận ngày 17/11/2026:
+
+- 95/95 unit test đạt, gồm 76 test backend và 19 test bổ sung cho bộ kiểm tra
+  an toàn và runner integration.
+- 16/16 integration test trên MySQL thực tế đạt trong 2.433 giây; mã thoát `0`.
+- Integration test dùng database riêng `event_management_test` và tài khoản
+  `event_test`; bao phủ CRUD, tìm kiếm/lọc, trạng thái, unique/FK/CHECK,
+  quy tắc giảm sức chứa, commit/rollback và dọn fixture.
+- Không chạy test ghi trên database chính `event_management`.
+- Chưa kiểm thử tranh chấp khóa/deadlock giữa nhiều transaction đồng thời.
+
+Giao diện Tkinter và schema SQL được giữ nguyên trong Phase 1C.1.
+
+## Integration test MySQL cho Venues
+
+Đã có 16 integration test, cấu hình `.env.test.example`, script sinh
+schema/grant cho database riêng và runner có kiểm tra an toàn. Người dùng đã
+xác nhận chạy thành công toàn bộ integration test trên MySQL thực tế.
+
+Làm theo [hướng dẫn MySQL CLI từng bước](docs/mysql-integration.md) để chuẩn bị
+`event_management_test` và tài khoản riêng `event_test`. Cấu hình thật lưu tại
+`.env.test` được Git bỏ qua, không sử dụng `.env` chính.
+
+Sau khi chuẩn bị xong, chạy lần lượt:
+
+```powershell
+.\.venv\Scripts\python.exe run_integration_tests.py --check
+.\.venv\Scripts\python.exe run_integration_tests.py --run
+```
+
+Chỉ chạy `--run` khi `--check` đạt. Runner kiểm tra database/account thực tế,
+quyền trên từng bảng test và schema; cleanup chỉ xóa fixture riêng của mỗi test.
+Unit test thông thường không tự chạy integration test ghi.
+
+Kết quả lần chạy được người dùng xác nhận: 95/95 unit test và 16/16 integration
+test đạt; integration test mất 2.433 giây, mã thoát `0`.
