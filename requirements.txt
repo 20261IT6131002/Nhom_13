@@ -1,3 +1,3 @@
-# Giai đoạn 1A chỉ sử dụng thư viện chuẩn của Python.
 # Tkinter đi kèm bản cài Python chính thức trên Windows và không cài bằng pip.
-# Các thư viện MySQL/email sẽ chỉ được thêm khi phân hệ tương ứng được triển khai.
+mysql-connector-python==26.10.0
+python-dotenv==1.2.2
