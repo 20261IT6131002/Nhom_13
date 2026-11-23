@@ -17,6 +17,7 @@ from mysql_support import (  # noqa: E402
     TestDatabaseSafetyError,
     load_test_config,
 )
+from test_attendees_mysql import AttendeeIntegrationTests  # noqa: E402
 from test_events_mysql import EventIntegrationTests  # noqa: E402
 from test_venues_mysql import VenueIntegrationTests  # noqa: E402
 
@@ -45,7 +46,9 @@ def main() -> int:
     print("Preflight OK: event_management_test / event_test, đúng 9 bảng.")
     if args.check:
         return 0
-    cases = (VenueIntegrationTests, EventIntegrationTests)
+    cases = (
+        VenueIntegrationTests, EventIntegrationTests, AttendeeIntegrationTests,
+    )
     for case in cases:
         case.database = database
     try:
