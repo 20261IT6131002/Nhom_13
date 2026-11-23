@@ -77,6 +77,19 @@ class RegistrationRepository:
             )
             return int(cursor.fetchone()[0])
 
+    def get_seat_counts(self, event_id: int) -> tuple[int, int] | None:
+        with closing(self._connection.cursor()) as cursor:
+            cursor.execute(
+                "SELECT COALESCE(e.capacity_limit, v.capacity), "
+                "(SELECT COUNT(*) FROM registrations r "
+                " WHERE r.event_id = e.event_id AND r.status <> %s) "
+                "FROM events e JOIN venues v ON v.venue_id = e.venue_id "
+                "WHERE e.event_id = %s",
+                ("cancelled", event_id),
+            )
+            row = cursor.fetchone()
+            return (int(row[0]), int(row[1])) if row is not None else None
+
     def create(
         self, event_id: int, attendee_id: int, registered_at: datetime,
         notes: str | None,

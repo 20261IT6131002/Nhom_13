@@ -149,6 +149,19 @@ class RegistrationService:
             repository = RegistrationRepository(connection)
             return repository.count_checked_in(event_id)
 
+    def get_availability(self, event_id: int) -> tuple[int, int]:
+        """Trả về sức chứa hiệu lực và số chỗ còn lại tại thời điểm đọc."""
+        _validate_id(event_id, "Mã sự kiện")
+        with self._database.connection() as connection:
+            repository = RegistrationRepository(connection)
+            counts = repository.get_seat_counts(event_id)
+            if counts is None:
+                raise EventNotFoundError(
+                    "Sự kiện không tồn tại hoặc đã bị xóa."
+                )
+            capacity, occupied = counts
+            return capacity, max(0, capacity - occupied)
+
     def register(
         self, event_id: int, attendee_id: int, notes: str | None = None,
     ) -> Registration:

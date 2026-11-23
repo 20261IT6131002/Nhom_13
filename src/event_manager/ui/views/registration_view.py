@@ -441,7 +441,7 @@ class RegistrationView(ttk.Frame):
             if isinstance(exc, DatabaseError):
                 messagebox.showerror(
                     "Lỗi cơ sở dữ liệu",
-                    f"Không thể tải danh sách đăng ký:\n{exc}",
+                    "Không thể tải danh sách đăng ký. Hãy thử lại.",
                     parent=self,
                 )
             elif isinstance(exc, RegistrationError):
@@ -453,7 +453,7 @@ class RegistrationView(ttk.Frame):
             else:
                 messagebox.showerror(
                     "Lỗi hệ thống",
-                    f"Đã xảy ra lỗi không mong muốn:\n{exc}",
+                    "Không thể tải danh sách đăng ký. Hãy thử lại.",
                     parent=self,
                 )
 
@@ -575,6 +575,8 @@ class RegistrationView(ttk.Frame):
         self._btn_add.configure(state=state)
         self._btn_search.configure(state=state)
         self._btn_refresh.configure(state=state)
+        for combo in (self._event_combo, self._attendee_combo, self._status_combo):
+            combo.configure(state="disabled" if busy else "readonly")
         if busy:
             self._btn_view.configure(state="disabled")
             self._btn_checkin.configure(state="disabled")
@@ -615,7 +617,7 @@ class RegistrationView(ttk.Frame):
 
     def _on_view_detail(self) -> None:
         """Mở hộp thoại xem chi tiết đăng ký."""
-        if self._selected_registration is None:
+        if self._selected_registration is None or self._is_loading:
             return
 
         reg = self._selected_registration
@@ -632,9 +634,17 @@ class RegistrationView(ttk.Frame):
             on_reactivate_request=lambda _: self._on_reactivate(),
         )
 
+    def _reload_after_action(self) -> None:
+        self._is_loading = False
+        self.refresh()
+
     def _on_checkin(self) -> None:
         """Thực hiện check-in cho đăng ký đang chọn."""
-        if self._registration_service is None or self._selected_registration is None:
+        if (
+            self._registration_service is None
+            or self._selected_registration is None
+            or self._is_loading
+        ):
             return
 
         reg = self._selected_registration
@@ -651,6 +661,7 @@ class RegistrationView(ttk.Frame):
         if not confirm:
             return
 
+        self._is_loading = True
         self._set_ui_busy(True)
         self._count_var.set("Đang ghi nhận check-in...")
 
@@ -659,7 +670,6 @@ class RegistrationView(ttk.Frame):
             return self._registration_service.check_in(reg.event_id, reg.attendee_id)
 
         def on_success(updated: Registration) -> None:
-            self._set_ui_busy(False)
             time_str = (
                 updated.check_in_at.strftime("%H:%M:%S")
                 if updated.check_in_at
@@ -670,17 +680,16 @@ class RegistrationView(ttk.Frame):
                 f"Đã check-in thành công cho '{att_name}' (lúc {time_str}).",
                 parent=self,
             )
-            self.refresh()
+            self._reload_after_action()
 
         def on_error(exc: Exception) -> None:
-            self._set_ui_busy(False)
             if isinstance(exc, (RegistrationWindowError, RegistrationStatusError)):
                 messagebox.showerror(
                     "Lỗi Check-in",
                     str(exc),
                     parent=self,
                 )
-            elif isinstance(exc, (RegistrationError, DatabaseError)):
+            elif isinstance(exc, RegistrationError):
                 messagebox.showerror(
                     "Lỗi thao tác",
                     f"Không thể check-in:\n{exc}",
@@ -689,16 +698,20 @@ class RegistrationView(ttk.Frame):
             else:
                 messagebox.showerror(
                     "Lỗi hệ thống",
-                    f"Đã xảy ra lỗi:\n{exc}",
+                    "Không thể check-in. Hãy thử lại.",
                     parent=self,
                 )
-            self.refresh()
+            self._reload_after_action()
 
         run_async(self, task, on_success, on_error)
 
     def _on_cancel(self) -> None:
         """Hủy đăng ký của bản ghi đang chọn."""
-        if self._registration_service is None or self._selected_registration is None:
+        if (
+            self._registration_service is None
+            or self._selected_registration is None
+            or self._is_loading
+        ):
             return
 
         reg = self._selected_registration
@@ -715,6 +728,7 @@ class RegistrationView(ttk.Frame):
         if not confirm:
             return
 
+        self._is_loading = True
         self._set_ui_busy(True)
         self._count_var.set("Đang hủy đăng ký...")
 
@@ -723,23 +737,21 @@ class RegistrationView(ttk.Frame):
             return self._registration_service.cancel_registration(reg.registration_id)
 
         def on_success(_updated: Registration) -> None:
-            self._set_ui_busy(False)
             messagebox.showinfo(
                 "Thành công",
                 f"Đã hủy đăng ký của '{att_name}' thành công.",
                 parent=self,
             )
-            self.refresh()
+            self._reload_after_action()
 
         def on_error(exc: Exception) -> None:
-            self._set_ui_busy(False)
             if isinstance(exc, (RegistrationWindowError, RegistrationStatusError)):
                 messagebox.showerror(
                     "Không thể hủy",
                     str(exc),
                     parent=self,
                 )
-            elif isinstance(exc, (RegistrationError, DatabaseError)):
+            elif isinstance(exc, RegistrationError):
                 messagebox.showerror(
                     "Lỗi thao tác",
                     f"Không thể hủy đăng ký:\n{exc}",
@@ -748,16 +760,20 @@ class RegistrationView(ttk.Frame):
             else:
                 messagebox.showerror(
                     "Lỗi hệ thống",
-                    f"Đã xảy ra lỗi:\n{exc}",
+                    "Không thể hủy đăng ký. Hãy thử lại.",
                     parent=self,
                 )
-            self.refresh()
+            self._reload_after_action()
 
         run_async(self, task, on_success, on_error)
 
     def _on_reactivate(self) -> None:
         """Kích hoạt lại đăng ký đã hủy."""
-        if self._registration_service is None or self._selected_registration is None:
+        if (
+            self._registration_service is None
+            or self._selected_registration is None
+            or self._is_loading
+        ):
             return
 
         reg = self._selected_registration
@@ -774,6 +790,7 @@ class RegistrationView(ttk.Frame):
         if not confirm:
             return
 
+        self._is_loading = True
         self._set_ui_busy(True)
         self._count_var.set("Đang đăng ký lại...")
 
@@ -782,16 +799,14 @@ class RegistrationView(ttk.Frame):
             return self._registration_service.reactivate_registration(reg.registration_id)
 
         def on_success(_updated: Registration) -> None:
-            self._set_ui_busy(False)
             messagebox.showinfo(
                 "Thành công",
                 f"Đã đăng ký lại thành công cho '{att_name}'.",
                 parent=self,
             )
-            self.refresh()
+            self._reload_after_action()
 
         def on_error(exc: Exception) -> None:
-            self._set_ui_busy(False)
             if isinstance(exc, RegistrationCapacityError):
                 messagebox.showwarning(
                     "Hết chỗ",
@@ -804,7 +819,7 @@ class RegistrationView(ttk.Frame):
                     str(exc),
                     parent=self,
                 )
-            elif isinstance(exc, (RegistrationError, DatabaseError)):
+            elif isinstance(exc, RegistrationError):
                 messagebox.showerror(
                     "Lỗi thao tác",
                     f"Không thể kích hoạt lại đăng ký:\n{exc}",
@@ -813,9 +828,9 @@ class RegistrationView(ttk.Frame):
             else:
                 messagebox.showerror(
                     "Lỗi hệ thống",
-                    f"Đã xảy ra lỗi:\n{exc}",
+                    "Không thể đăng ký lại. Hãy thử lại.",
                     parent=self,
                 )
-            self.refresh()
+            self._reload_after_action()
 
         run_async(self, task, on_success, on_error)

@@ -66,6 +66,7 @@ class RegistrationDialog(tk.Toplevel):
         self._events = events
         self._attendees = attendees
         self._on_success = on_success
+        self._availability_request = 0
 
         self.title("Đăng ký tham dự sự kiện")
         self.configure(background=COLOR_APP_BG)
@@ -93,6 +94,7 @@ class RegistrationDialog(tk.Toplevel):
         self.geometry(f"{width}x{height}+{pos_x}+{pos_y}")
 
         self.bind("<Escape>", lambda _: self._on_cancel())
+        self.protocol("WM_DELETE_WINDOW", self._on_cancel)
 
     def _build_ui(self) -> None:
         container = ttk.Frame(self, style="Content.TFrame", padding=(24, 16))
@@ -212,18 +214,39 @@ class RegistrationDialog(tk.Toplevel):
         if attendee_options:
             self._attendee_combo.current(0)
 
-    def _on_event_selected(self, _event: tk.Event[ttk.Combobox]) -> None:
+    def _on_event_selected(
+        self, _event: tk.Event[ttk.Combobox] | None = None,
+    ) -> None:
         idx = self._event_combo.current()
         if 0 <= idx < len(self._events):
             self._update_event_info(self._events[idx])
 
     def _update_event_info(self, event: Event) -> None:
+        self._availability_request += 1
+        request = self._availability_request
         status_vi = "Đã lên lịch" if event.status == "scheduled" else event.status
-        cap_str = f"{event.capacity_limit:,} người" if event.capacity_limit else "Theo địa điểm"
-        self._event_info_var.set(
+        summary = (
             f"Thời gian: {event.start_at.strftime('%Y-%m-%d %H:%M')} – "
             f"{event.end_at.strftime('%Y-%m-%d %H:%M')} | "
-            f"Trạng thái: {status_vi} | Sức chứa: {cap_str}"
+            f"Trạng thái: {status_vi}"
+        )
+        self._event_info_var.set(f"{summary} | Đang tải số chỗ...")
+
+        def on_success(counts: tuple[int, int]) -> None:
+            if request == self._availability_request:
+                capacity, remaining = counts
+                self._event_info_var.set(
+                    f"{summary} | Sức chứa: {capacity:,} người"
+                    f" | Còn {remaining:,} chỗ"
+                )
+
+        def on_error(_exc: Exception) -> None:
+            if request == self._availability_request:
+                self._event_info_var.set(f"{summary} | Chưa tải được số chỗ")
+
+        run_async(
+            self, lambda: self._service.get_availability(event.event_id),
+            on_success, on_error,
         )
 
     def _show_error(self, message: str) -> None:
@@ -290,6 +313,9 @@ class RegistrationDialog(tk.Toplevel):
         return event.event_id, attendee.attendee_id, notes
 
     def _on_save(self) -> None:
+        if self._btn_save.instate(["disabled"]):
+            return
+
         self._clear_error()
         data = self._validate_client()
         if data is None:
@@ -319,13 +345,18 @@ class RegistrationDialog(tk.Toplevel):
             elif isinstance(exc, (RegistrationValidationError, RegistrationError)):
                 self._show_error(str(exc))
             elif isinstance(exc, DatabaseError):
-                self._show_error(f"Lỗi cơ sở dữ liệu: {exc}")
+                self._show_error("Lỗi cơ sở dữ liệu. Hãy thử lại.")
             else:
-                self._show_error(f"Đã xảy ra lỗi không mong muốn: {exc}")
+                self._show_error("Không thể lưu đăng ký. Hãy thử lại.")
+            self._on_event_selected()
 
         run_async(self, task, on_success, on_error)
 
     def _set_loading(self, loading: bool) -> None:
+        combo_state = "disabled" if loading else "readonly"
+        self._event_combo.configure(state=combo_state)
+        self._attendee_combo.configure(state=combo_state)
+        self._notes_text.configure(state="disabled" if loading else "normal")
         if loading:
             self._btn_save.configure(state="disabled", text="Đang lưu...")
             self._btn_cancel.configure(state="disabled")
@@ -334,7 +365,8 @@ class RegistrationDialog(tk.Toplevel):
             self._btn_cancel.configure(state="normal")
 
     def _on_cancel(self) -> None:
-        self.destroy()
+        if self._btn_cancel.instate(["!disabled"]):
+            self.destroy()
 
 
 class RegistrationDetailDialog(tk.Toplevel):

@@ -16,6 +16,7 @@ thái `RegistrationStatus` và các lỗi nghiệp vụ nằm trong
 | `reactivate_registration(registration_id: int) -> Registration` | Chuyển một đăng ký `cancelled` về `registered` nếu còn chỗ. |
 | `check_in(event_id: int, attendee_id: int) -> Registration` | Tìm đúng cặp sự kiện và người tham dự rồi ghi nhận check-in. |
 | `count_checked_in(event_id: int) -> int` | Đếm đăng ký `attended` có `check_in_at` của sự kiện. |
+| `get_availability(event_id: int) -> tuple[int, int]` | Đọc sức chứa hiệu lực và số chỗ còn lại, theo thứ tự đó. Báo `EventNotFoundError` nếu sự kiện không còn tồn tại. |
 
 `Registration` là dataclass bất biến gồm `registration_id`, `event_id`,
 `attendee_id`, `status`, `registered_at`, `check_in_at`, `notes` và
@@ -45,6 +46,10 @@ Các thao tác ghi khóa địa điểm rồi sự kiện, sau đó khóa ngư�
 tạo mới và các bản ghi đăng ký cần đọc. Kiểm tra chỗ và ghi thay đổi chạy
 trong cùng transaction. Kết quả chỉ được trả sau khi commit. Nếu địa điểm
 của sự kiện thay đổi giữa lúc đọc và khóa, người dùng cần tải lại và thử lại.
+
+Form đọc số chỗ bằng `get_availability` khi chọn sự kiện và sau khi lưu lỗi.
+Số chỗ là ảnh chụp tại thời điểm truy vấn. Backend kiểm tra lại trong
+transaction khi đăng ký hoặc đăng ký lại.
 
 ## Exception và tích hợp Tkinter
 
@@ -79,6 +84,6 @@ run_async(
 )
 ```
 
-Phase này hỗ trợ đọc trạng thái `absent` từ dữ liệu có sẵn. Việc đánh dấu vắng,
-giao diện đăng ký, mã QR và thiết bị check-in nằm ngoài phạm vi. Service chưa tự
-thử lại khi MySQL báo deadlock hoặc quá thời gian chờ khóa.
+Backend hỗ trợ đọc trạng thái `absent` từ dữ liệu có sẵn. Việc đánh dấu vắng,
+mã QR và thiết bị check-in nằm ngoài phạm vi. Service chưa tự thử lại khi
+MySQL báo deadlock hoặc quá thời gian chờ khóa.

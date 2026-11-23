@@ -1,7 +1,7 @@
 # Nhom_13
 Ứng dụng Quản lý Sự kiện với Tkinter và MySQL
 
-## Trạng thái hiện tại - Phase 1F.1
+## Trạng thái hiện tại - Phase 1F.3
 
 Ứng dụng có bộ khung desktop bằng Tkinter/ttk, thanh điều hướng và lớp kết nối
 MySQL. Lệnh kiểm tra database đọc cấu hình, kết nối server và đối chiếu tên các
@@ -14,9 +14,10 @@ chuyển trạng thái. Xem [bàn giao EventService](docs/events-backend.md) đ�
 các quy tắc lịch, địa điểm và sức chứa. Màn hình Người tham dự hỗ trợ tìm
 kiếm, xem chi tiết, thêm, sửa và xóa hồ sơ.
 Xem [bàn giao AttendeeService](docs/attendees-backend.md) để biết ràng buộc
-email và dữ liệu tham chiếu. Backend đăng ký hỗ trợ đăng ký, hủy, đăng ký
-lại và check-in. Xem [bàn giao RegistrationService](docs/registrations-backend.md).
-Giao diện đăng ký và chức năng gửi email đang phát triển.
+email và dữ liệu tham chiếu. Màn hình Đăng ký / Check-in hỗ trợ lọc, đăng ký,
+hủy, đăng ký lại và check-in.
+Xem [bàn giao RegistrationService](docs/registrations-backend.md).
+Chức năng gửi email đang phát triển.
 
 ## Yêu cầu môi trường
 
@@ -138,8 +139,8 @@ kết quả hoặc quá thời gian. Runner giới hạn mỗi nhóm ở 60 giâ
 | Unit | Cấu hình, kiểm tra database, nghiệp vụ địa điểm, sự kiện, người tham dự, đăng ký và an toàn runner. Dùng mock hoặc connector giả ở ranh giới I/O. |
 | Integration MySQL | CRUD, tìm/lọc, ràng buộc và transaction trên MySQL thật, gồm cả tranh suất đăng ký cuối và gửi đăng ký trùng đồng thời. |
 | GUI thành phần | Các test Tkinter hiện có cho theme, worker, kiểm tra dữ liệu form, bảng và điều hướng. Service được giả lập khi cần. |
-| GUI luồng thao tác (mock) | Kiểm tra form Venues, Events và Attendees, xử lý lỗi và thử lại, chặn thao tác lặp và kiểm tra vòng đời worker khi rời màn hình. |
-| GUI luồng thao tác (MySQL) | Thao tác qua widget, worker và service thật cho Venues, Events và Attendees. Kiểm tra tìm kiếm, lưu, mở lại màn hình, ràng buộc nghiệp vụ và dữ liệu tham chiếu khi xóa. Hộp thoại hệ điều hành được giả lập để tự trả lời xác nhận. |
+| GUI luồng thao tác (mock) | Kiểm tra form, xử lý lỗi và thử lại, chặn thao tác lặp, kiểm tra vòng đời worker và kết quả tải số chỗ khi đổi lựa chọn. |
+| GUI luồng thao tác (MySQL) | Kiểm tra Venues, Events, Attendees và Registrations qua widget, worker và service thật. Bao gồm số chỗ, đăng ký lại và các mốc giờ check-in với đồng hồ được kiểm soát trong test. Hộp thoại hệ điều hành được giả lập để tự trả lời xác nhận. |
 
 Mọi kết nối ghi của integration và GUI đều dùng `event_management_test` với
 `event_test`. Runner kiểm tra schema trước khi chạy và kiểm tra database,
