@@ -1,7 +1,7 @@
 # Nhom_13
 Ứng dụng Quản lý Sự kiện với Tkinter và MySQL
 
-## Trạng thái hiện tại - Phase 1C.3
+## Trạng thái hiện tại - Phase 1D.1
 
 Ứng dụng có bộ khung desktop bằng Tkinter/ttk, thanh điều hướng và lớp kết nối
 MySQL. Lệnh kiểm tra database đọc cấu hình, kết nối server và đối chiếu tên các
@@ -9,7 +9,9 @@ bảng với danh sách yêu cầu của schema SQL. Backend Venues đã có mod
 repository, service và transaction cho CRUD địa điểm. Mục Địa điểm đã tích hợp
 backend vào giao diện Tkinter để thêm, sửa, tìm kiếm, lọc, đổi trạng thái và xóa.
 Bộ kiểm thử hồi quy chạy unit test, integration test và GUI automation bằng
-một lệnh. Nghiệp vụ sự kiện và gửi email đang phát triển.
+một lệnh. Backend Events hỗ trợ tìm kiếm, lọc, CRUD, chuyển trạng thái,
+kiểm tra lịch và sức chứa. Xem [bàn giao EventService](docs/events-backend.md).
+Màn hình Events và chức năng gửi email đang phát triển.
 
 ## Yêu cầu môi trường
 
@@ -128,8 +130,8 @@ kết quả hoặc quá thời gian. Runner giới hạn mỗi nhóm ở 60 giâ
 
 | Nhóm | Phạm vi |
 | --- | --- |
-| Unit | Cấu hình, kiểm tra database, repository, service Venues và kiểm tra an toàn runner. Dùng mock hoặc connector giả ở ranh giới I/O. |
-| Integration MySQL | CRUD, tìm/lọc, trạng thái, ràng buộc MySQL, giảm sức chứa, transaction và dọn fixture trên MySQL thật. |
+| Unit | Cấu hình, kiểm tra database, nghiệp vụ Venues và Events, an toàn runner. Dùng mock hoặc connector giả ở ranh giới I/O. |
+| Integration MySQL | CRUD, tìm/lọc, trạng thái, sức chứa, trùng lịch, khóa ngoại và transaction của Venues và Events trên MySQL thật. |
 | GUI thành phần | Các test Tkinter hiện có cho theme, worker, kiểm tra dữ liệu form, bảng và điều hướng. Service được giả lập khi cần. |
 | GUI luồng thao tác (mock) | Nhấn nút Lưu để kiểm tra trường bắt buộc và sức chứa. Giả lập lỗi kết nối, kiểm tra thông báo rồi nhấn Làm mới để kiểm tra khả năng phục hồi. |
 | GUI luồng thao tác (MySQL) | Thêm, sửa, tìm/lọc, ngừng/kích hoạt, dữ liệu trùng, hủy và xác nhận xóa, mở lại màn hình. Widget, worker, service và MySQL chạy thật. Mock hộp thoại hệ điều hành để xác nhận nội dung và tự chọn câu trả lời. |

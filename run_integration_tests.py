@@ -17,6 +17,7 @@ from mysql_support import (  # noqa: E402
     TestDatabaseSafetyError,
     load_test_config,
 )
+from test_events_mysql import EventIntegrationTests  # noqa: E402
 from test_venues_mysql import VenueIntegrationTests  # noqa: E402
 
 
@@ -44,15 +45,19 @@ def main() -> int:
     print("Preflight OK: event_management_test / event_test, đúng 9 bảng.")
     if args.check:
         return 0
-    VenueIntegrationTests.database = database
+    cases = (VenueIntegrationTests, EventIntegrationTests)
+    for case in cases:
+        case.database = database
     try:
-        suite = unittest.defaultTestLoader.loadTestsFromTestCase(
-            VenueIntegrationTests
+        suite = unittest.TestSuite(
+            unittest.defaultTestLoader.loadTestsFromTestCase(case)
+            for case in cases
         )
         result = unittest.TextTestRunner(verbosity=2).run(suite)
         return 0 if result.wasSuccessful() else 1
     finally:
-        VenueIntegrationTests.database = None
+        for case in cases:
+            case.database = None
 
 
 if __name__ == "__main__":

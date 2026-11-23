@@ -65,11 +65,17 @@ def load_suite(group: str) -> unittest.TestSuite:
     if not database.inspect().has_expected_tables:
         raise TestDatabaseSafetyError("Database test chưa đúng 9 bảng.")
     if group == "integration":
-        from test_venues_mysql import VenueIntegrationTests as test_case
+        from test_events_mysql import EventIntegrationTests
+        from test_venues_mysql import VenueIntegrationTests
+
+        cases = (VenueIntegrationTests, EventIntegrationTests)
     else:
-        from test_venues_gui import VenueMySQLGuiTests as test_case
-    test_case.database = database
-    return loader.loadTestsFromTestCase(test_case)
+        from test_venues_gui import VenueMySQLGuiTests
+
+        cases = (VenueMySQLGuiTests,)
+    for test_case in cases:
+        test_case.database = database
+    return unittest.TestSuite(loader.loadTestsFromTestCase(case) for case in cases)
 
 
 def run_suite(group: str) -> int:
