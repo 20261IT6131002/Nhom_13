@@ -71,12 +71,14 @@ def load_suite(group: str) -> unittest.TestSuite:
     if group == "integration":
         from test_attendees_mysql import AttendeeIntegrationTests
         from test_events_mysql import EventIntegrationTests
+        from test_registrations_mysql import RegistrationIntegrationTests
         from test_venues_mysql import VenueIntegrationTests
 
         cases = (
             VenueIntegrationTests,
             EventIntegrationTests,
             AttendeeIntegrationTests,
+            RegistrationIntegrationTests,
         )
     else:
         from test_attendees_gui import AttendeeMySQLGuiTests

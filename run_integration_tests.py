@@ -19,6 +19,7 @@ from mysql_support import (  # noqa: E402
 )
 from test_attendees_mysql import AttendeeIntegrationTests  # noqa: E402
 from test_events_mysql import EventIntegrationTests  # noqa: E402
+from test_registrations_mysql import RegistrationIntegrationTests  # noqa: E402
 from test_venues_mysql import VenueIntegrationTests  # noqa: E402
 
 
@@ -48,6 +49,7 @@ def main() -> int:
         return 0
     cases = (
         VenueIntegrationTests, EventIntegrationTests, AttendeeIntegrationTests,
+        RegistrationIntegrationTests,
     )
     for case in cases:
         case.database = database
