@@ -9,9 +9,15 @@ from tkinter import ttk
 import unittest
 from unittest.mock import MagicMock, patch
 
+from event_manager.attendee import Attendee, AttendeeInput
 from event_manager.event import Event, EventInput
 from event_manager.ui.main_window import NAVIGATION_ITEMS, MainWindow
 from event_manager.ui.theme import setup_theme
+from event_manager.ui.views.attendee_dialog import (
+    AttendeeDetailDialog,
+    AttendeeDialog,
+)
+from event_manager.ui.views.attendee_view import AttendeeView
 from event_manager.ui.views.event_dialog import (
     EventDetailDialog,
     EventDialog,
@@ -324,6 +330,25 @@ class MainWindowTests(unittest.TestCase):
                 children = window._content_panel.winfo_children()
                 self.assertEqual(len(children), 1)
                 self.assertIsInstance(children[0], EventView)
+            finally:
+                window.destroy()
+
+    def test_attendees_item_present_in_navigation(self) -> None:
+        keys = [item[0] for item in NAVIGATION_ITEMS]
+        self.assertIn("attendees", keys)
+
+    def test_main_window_renders_attendee_view(self) -> None:
+        mock_attendee_service = MagicMock()
+        with patch.object(AttendeeView, "refresh"), patch.object(VenueView, "refresh"):
+            window = MainWindow(
+                self.root,
+                attendee_service=mock_attendee_service,
+            )
+            try:
+                window.show_page("attendees")
+                children = window._content_panel.winfo_children()
+                self.assertEqual(len(children), 1)
+                self.assertIsInstance(children[0], AttendeeView)
             finally:
                 window.destroy()
 
@@ -701,4 +726,208 @@ class EventViewTests(unittest.TestCase):
             self.view._on_refresh()
             self.assertEqual(self.view._search_var.get(), "")
             self.assertEqual(self.view._filter_var.get(), EVENT_FILTER_ALL)
+            mock_refresh.assert_called_once()
+
+
+class AttendeeDialogValidationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = get_tk_root()
+        self.mock_service = MagicMock()
+        self.dialog = AttendeeDialog(self.root, service=self.mock_service)
+
+    def tearDown(self) -> None:
+        self.dialog.destroy()
+
+    def test_rejects_empty_full_name(self) -> None:
+        self.dialog._name_var.set("   ")
+        self.dialog._email_var.set("nguyen.van.a@example.com")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("họ và tên", self.dialog._error_var.get().lower())
+
+    def test_rejects_full_name_exceeding_150_chars(self) -> None:
+        self.dialog._name_var.set("A" * 151)
+        self.dialog._email_var.set("nguyen.van.a@example.com")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("150 ký tự", self.dialog._error_var.get())
+
+    def test_rejects_empty_email(self) -> None:
+        self.dialog._name_var.set("Nguyễn Văn A")
+        self.dialog._email_var.set("   ")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("email", self.dialog._error_var.get().lower())
+
+    def test_rejects_email_exceeding_254_chars(self) -> None:
+        self.dialog._name_var.set("Nguyễn Văn A")
+        self.dialog._email_var.set("a" * 250 + "@example.com")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("254 ký tự", self.dialog._error_var.get())
+
+    def test_rejects_invalid_email_format(self) -> None:
+        self.dialog._name_var.set("Nguyễn Văn A")
+        self.dialog._email_var.set("email_khong_hop_le")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("tên@miền", self.dialog._error_var.get().lower())
+
+    def test_rejects_phone_exceeding_20_chars(self) -> None:
+        self.dialog._name_var.set("Nguyễn Văn A")
+        self.dialog._email_var.set("nguyen.van.a@example.com")
+        self.dialog._phone_var.set("0" * 21)
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("20 ký tự", self.dialog._error_var.get())
+
+    def test_rejects_organization_exceeding_150_chars(self) -> None:
+        self.dialog._name_var.set("Nguyễn Văn A")
+        self.dialog._email_var.set("nguyen.van.a@example.com")
+        self.dialog._org_var.set("O" * 151)
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("150 ký tự", self.dialog._error_var.get())
+
+    def test_accepts_valid_inputs(self) -> None:
+        self.dialog._name_var.set("  Nguyễn Văn A  ")
+        self.dialog._email_var.set("  nguyen.van.a@example.com  ")
+        self.dialog._phone_var.set("  0901234567  ")
+        self.dialog._org_var.set("  Đại học Bách Khoa  ")
+        self.dialog._notes_text.delete("1.0", tk.END)
+        self.dialog._notes_text.insert("1.0", "Đại biểu khách mời")
+
+        result = self.dialog._validate_client()
+        self.assertIsNotNone(result)
+        assert result is not None
+        self.assertEqual(result.full_name, "Nguyễn Văn A")
+        self.assertEqual(result.email, "nguyen.van.a@example.com")
+        self.assertEqual(result.phone, "0901234567")
+        self.assertEqual(result.organization, "Đại học Bách Khoa")
+        self.assertEqual(result.notes, "Đại biểu khách mời")
+
+    def test_dialog_loads_existing_attendee_for_edit(self) -> None:
+        existing = Attendee(
+            attendee_id=99,
+            full_name="Trần Thị B",
+            email="tran.thi.b@example.com",
+            phone="0988776655",
+            organization="Viện Nghiên cứu",
+            notes="Diễn giả phiên chiều",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+        edit_dialog = AttendeeDialog(self.root, service=self.mock_service, attendee=existing)
+        try:
+            self.assertEqual(edit_dialog._name_var.get(), "Trần Thị B")
+            self.assertEqual(edit_dialog._email_var.get(), "tran.thi.b@example.com")
+            self.assertEqual(edit_dialog._phone_var.get(), "0988776655")
+            self.assertEqual(edit_dialog._org_var.get(), "Viện Nghiên cứu")
+            desc = edit_dialog._notes_text.get("1.0", tk.END).strip()
+            self.assertEqual(desc, "Diễn giả phiên chiều")
+        finally:
+            edit_dialog.destroy()
+
+
+class AttendeeDetailDialogTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = get_tk_root()
+        self.sample_attendee = Attendee(
+            attendee_id=1,
+            full_name="Lê Văn C",
+            email="le.van.c@example.com",
+            phone="0912345678",
+            organization="Tập đoàn FPT",
+            notes="Khách VIP",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+
+    def test_detail_dialog_renders_information(self) -> None:
+        dlg = AttendeeDetailDialog(self.root, attendee=self.sample_attendee)
+        try:
+            self.assertTrue(dlg.winfo_exists())
+        finally:
+            dlg.destroy()
+
+
+class AttendeeViewTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = get_tk_root()
+        self.mock_service = MagicMock()
+        self.sample_attendees = [
+            Attendee(
+                attendee_id=1,
+                full_name="Nguyễn Văn A",
+                email="a@example.com",
+                phone="0901112233",
+                organization="Công ty A",
+                notes="Ghi chú A",
+                created_at=datetime.now(),
+                updated_at=datetime.now(),
+            ),
+            Attendee(
+                attendee_id=2,
+                full_name="Trần Thị B",
+                email="b@example.com",
+                phone=None,
+                organization=None,
+                notes=None,
+                created_at=datetime.now(),
+                updated_at=datetime.now(),
+            ),
+        ]
+        with patch.object(AttendeeView, "refresh"):
+            self.view = AttendeeView(self.root, service=self.mock_service)
+
+    def tearDown(self) -> None:
+        self.view.destroy()
+
+    def test_render_attendees_populates_treeview(self) -> None:
+        self.view._is_loading = False
+        self.view._render_attendees(self.sample_attendees)
+        children = self.view._tree.get_children()
+        self.assertEqual(len(children), 2)
+        self.assertIn("2 người tham dự", self.view._count_var.get())
+
+        row1 = self.view._tree.item(children[0])
+        self.assertEqual(row1["values"][1], "Nguyễn Văn A")
+        self.assertEqual(row1["values"][2], "a@example.com")
+        self.assertIn(str(row1["values"][3]), ("0901112233", "901112233"))
+        self.assertEqual(row1["values"][4], "Công ty A")
+        self.assertEqual(row1["values"][5], "Ghi chú A")
+
+        row2 = self.view._tree.item(children[1])
+        self.assertEqual(row2["values"][1], "Trần Thị B")
+        self.assertEqual(row2["values"][3], "-")
+        self.assertEqual(row2["values"][4], "-")
+
+    def test_render_empty_attendees(self) -> None:
+        self.view._is_loading = False
+        self.view._render_attendees([])
+        children = self.view._tree.get_children()
+        self.assertEqual(len(children), 0)
+        self.assertIn("0 người tham dự", self.view._count_var.get())
+
+    def test_selection_updates_buttons(self) -> None:
+        self.view._is_loading = False
+        self.view._render_attendees(self.sample_attendees)
+
+        # Chưa chọn dòng nào
+        self.assertEqual(str(self.view._btn_view["state"]), "disabled")
+        self.assertEqual(str(self.view._btn_edit["state"]), "disabled")
+        self.assertEqual(str(self.view._btn_delete["state"]), "disabled")
+
+        # Chọn dòng 1
+        self.view._tree.selection_set("1")
+        self.view._on_tree_select(MagicMock())
+        self.assertEqual(str(self.view._btn_view["state"]), "normal")
+        self.assertEqual(str(self.view._btn_edit["state"]), "normal")
+        self.assertEqual(str(self.view._btn_delete["state"]), "normal")
+
+    def test_refresh_resets_search(self) -> None:
+        self.view._search_var.set("Từ khóa tìm kiếm")
+        with patch.object(self.view, "refresh") as mock_refresh:
+            self.view._on_refresh()
+            self.assertEqual(self.view._search_var.get(), "")
             mock_refresh.assert_called_once()

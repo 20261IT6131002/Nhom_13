@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Final
 
+from event_manager.attendee_service import AttendeeService
 from event_manager.event_service import EventService
 from event_manager.ui.theme import (
     COLOR_APP_BG,
@@ -18,6 +19,7 @@ from event_manager.ui.theme import (
     COLOR_WARNING,
     setup_theme,
 )
+from event_manager.ui.views.attendee_view import AttendeeView
 from event_manager.ui.views.event_view import EventView
 from event_manager.ui.views.venue_view import VenueView
 from event_manager.venue_service import VenueService
@@ -52,11 +54,13 @@ class MainWindow(ttk.Frame):
         master: tk.Misc,
         venue_service: VenueService | None = None,
         event_service: EventService | None = None,
+        attendee_service: AttendeeService | None = None,
         service_error: str | None = None,
     ) -> None:
         super().__init__(master, style="App.TFrame")
         self._venue_service = venue_service
         self._event_service = event_service
+        self._attendee_service = attendee_service
         self._service_error = service_error
 
         self._navigation_buttons: dict[str, ttk.Button] = {}
@@ -72,6 +76,8 @@ class MainWindow(ttk.Frame):
             initial_page = "events"
         elif self._venue_service is not None:
             initial_page = "venues"
+        elif self._attendee_service is not None:
+            initial_page = "attendees"
         else:
             initial_page = "overview"
         self.show_page(initial_page)
@@ -155,7 +161,11 @@ class MainWindow(ttk.Frame):
 
         if self._service_error:
             status_text = f"Cấu hình chưa hoàn tất: {self._service_error}"
-        elif self._venue_service is not None or self._event_service is not None:
+        elif (
+            self._venue_service is not None
+            or self._event_service is not None
+            or self._attendee_service is not None
+        ):
             status_text = "Sẵn sàng · Đã kết nối cơ sở dữ liệu MySQL"
         else:
             status_text = "Sẵn sàng · Chưa kết nối cơ sở dữ liệu"
@@ -187,8 +197,18 @@ class MainWindow(ttk.Frame):
             self._render_events_page()
         elif page_key == "venues":
             self._render_venues_page()
+        elif page_key == "attendees":
+            self._render_attendees_page()
         else:
             self._render_placeholder_page(page_key)
+
+    def _render_attendees_page(self) -> None:
+        """Hiển thị màn hình Quản lý người tham dự kết nối với backend."""
+        attendee_view = AttendeeView(
+            self._content_panel,
+            service=self._attendee_service,
+        )
+        attendee_view.pack(fill=tk.BOTH, expand=True)
 
     def _render_events_page(self) -> None:
         """Hiển thị màn hình Quản lý sự kiện kết nối với backend."""

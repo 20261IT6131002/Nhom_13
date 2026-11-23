@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import tkinter as tk
 
+from event_manager.attendee_service import AttendeeService
 from event_manager.config import ConfigurationError, load_database_config
 from event_manager.database import DatabaseClient
 from event_manager.event_service import EventService
@@ -23,6 +24,7 @@ def main() -> int:
 
     venue_service: VenueService | None = None
     event_service: EventService | None = None
+    attendee_service: AttendeeService | None = None
     service_error: str | None = None
 
     try:
@@ -30,6 +32,7 @@ def main() -> int:
         client = DatabaseClient(config)
         venue_service = VenueService(client)
         event_service = EventService(client)
+        attendee_service = AttendeeService(client)
     except ConfigurationError as exc:
         service_error = str(exc)
     except Exception as exc:
@@ -39,6 +42,7 @@ def main() -> int:
         root,
         venue_service=venue_service,
         event_service=event_service,
+        attendee_service=attendee_service,
         service_error=service_error,
     )
     main_window.pack(fill=tk.BOTH, expand=True)
