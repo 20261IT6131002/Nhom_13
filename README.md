@@ -1,13 +1,15 @@
 # Nhom_13
 Ứng dụng Quản lý Sự kiện với Tkinter và MySQL
 
-## Trạng thái hiện tại - Phase 1C.1
+## Trạng thái hiện tại - Phase 1C.3
 
 Ứng dụng có bộ khung desktop bằng Tkinter/ttk, thanh điều hướng và lớp kết nối
 MySQL. Lệnh kiểm tra database đọc cấu hình, kết nối server và đối chiếu tên các
 bảng với danh sách yêu cầu của schema SQL. Backend Venues đã có model,
-repository, service và transaction cho CRUD địa điểm. Chưa tích hợp backend
-vào giao diện, chưa triển khai nghiệp vụ sự kiện hoặc gửi email.
+repository, service và transaction cho CRUD địa điểm. Mục Địa điểm đã tích hợp
+backend vào giao diện Tkinter để thêm, sửa, tìm kiếm, lọc, đổi trạng thái và xóa.
+Bộ kiểm thử hồi quy chạy unit test, integration test và GUI automation bằng
+một lệnh. Nghiệp vụ sự kiện và gửi email đang phát triển.
 
 ## Yêu cầu môi trường
 
@@ -41,8 +43,8 @@ Hoặc, sau khi đã kích hoạt môi trường ảo:
 python main.py
 ```
 
-Cửa sổ chính sẽ hiển thị các mục Tổng quan, Sự kiện, Người tham dự, Chi phí,
-Tài trợ, Email và Thống kê/Báo cáo. Những chức năng chưa được triển khai đều
+Cửa sổ chính sẽ hiển thị các mục Tổng quan, Sự kiện, Địa điểm, Người tham dự,
+Chi phí, Tài trợ, Email và Thống kê/Báo cáo. Những chức năng chưa được triển khai đều
 được ghi rõ là **Chức năng đang phát triển**.
 
 ## Cấu hình kết nối MySQL
@@ -108,7 +110,44 @@ không tồn tại sẽ được chuyển thành thông báo tiếng Việt, kh�
 
 ## Chạy kiểm thử
 
-Unit test không cần database thật vì sử dụng connector giả:
+Sau khi kích hoạt môi trường ảo, chạy toàn bộ bộ kiểm thử hồi quy bằng một lệnh:
+
+```powershell
+python run_all_tests.py
+```
+
+Cần Python có Tcl/Tk hoạt động và MySQL đang chạy với cấu hình riêng
+`.env.test`. Cách chuẩn bị database và tài khoản kiểm thử được mô tả trong
+[hướng dẫn MySQL](docs/mysql-integration.md).
+
+Runner chạy từng nhóm trong tiến trình riêng và tổng hợp `Passed`, `Failed`,
+`Errors`, `Skipped`, thời gian và mã thoát. Mã thoát `0` nghĩa là mọi nhóm
+bắt buộc đều chạy và đạt. Mã `1` nghĩa là có lỗi, test bị bỏ qua, nhóm thiếu
+kết quả hoặc quá thời gian. Runner giới hạn mỗi nhóm ở 60 giây hoặc 120 giây
+đối với nhóm dùng MySQL. Trong PowerShell, xem mã thoát bằng `$LASTEXITCODE`.
+
+| Nhóm | Phạm vi |
+| --- | --- |
+| Unit | Cấu hình, kiểm tra database, repository, service Venues và kiểm tra an toàn runner. Dùng mock hoặc connector giả ở ranh giới I/O. |
+| Integration MySQL | CRUD, tìm/lọc, trạng thái, ràng buộc MySQL, giảm sức chứa, transaction và dọn fixture trên MySQL thật. |
+| GUI thành phần | Các test Tkinter hiện có cho theme, worker, kiểm tra dữ liệu form, bảng và điều hướng. Service được giả lập khi cần. |
+| GUI luồng thao tác (mock) | Nhấn nút Lưu để kiểm tra trường bắt buộc và sức chứa. Giả lập lỗi kết nối, kiểm tra thông báo rồi nhấn Làm mới để kiểm tra khả năng phục hồi. |
+| GUI luồng thao tác (MySQL) | Thêm, sửa, tìm/lọc, ngừng/kích hoạt, dữ liệu trùng, hủy và xác nhận xóa, mở lại màn hình. Widget, worker, service và MySQL chạy thật. Mock hộp thoại hệ điều hành để xác nhận nội dung và tự chọn câu trả lời. |
+
+Mọi kết nối ghi của integration và GUI đều dùng `event_management_test` với
+`event_test`. Runner kiểm tra schema trước khi chạy và kiểm tra database,
+tài khoản, role và quyền trên mỗi kết nối. Các test dọn fixture theo tiền tố
+riêng. Tiền tố fixture GUI được in trong log để truy vết nếu tiến trình bị
+dừng cưỡng bức hoặc mất kết nối trong lúc dọn. Bộ kiểm thử Venues không gửi email.
+
+Các test widget dùng Tkinter ẩn. Cần kiểm tra trực quan bố cục ở các mức DPI,
+focus và điều hướng bằng bàn phím, hộp thoại hệ điều hành và thao tác chuột
+thực tế. Với các phase sau, bổ sung unit test cho quy tắc nghiệp vụ, integration
+test cho ràng buộc hoặc transaction mới, và luồng GUI cho thao tác người dùng
+mới. Chạy lại cùng lệnh để phát hiện hồi quy.
+
+Có thể chạy riêng unit test và test thành phần GUI hiện có bằng lệnh sau.
+Nhóm này không cần database thật:
 
 ```powershell
 $env:PYTHONPATH = "$PWD\src"
@@ -137,7 +176,7 @@ không thay đổi database thật để tạo lỗi. Quyền `SELECT`, `INSERT`
 `DELETE` của tài khoản `event_app` đã được người cấu hình xác nhận; lượt kiểm
 tra này không thử ghi dữ liệu để xác minh các quyền ghi.
 
-## Phạm vi chưa triển khai
+## Phạm vi chưa triển khai ở Phase 1C.1
 
 - Lớp kết nối MySQL chưa được gọi từ giao diện Tkinter.
 - Chưa có CRUD trên giao diện; backend hiện chỉ có nghiệp vụ địa điểm.
