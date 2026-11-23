@@ -3,13 +3,25 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 import tkinter as tk
 from tkinter import ttk
 import unittest
 from unittest.mock import MagicMock, patch
 
+from event_manager.event import Event, EventInput
 from event_manager.ui.main_window import NAVIGATION_ITEMS, MainWindow
 from event_manager.ui.theme import setup_theme
+from event_manager.ui.views.event_dialog import (
+    EventDetailDialog,
+    EventDialog,
+    EventStatusDialog,
+)
+from event_manager.ui.views.event_view import (
+    EventView,
+    FILTER_ALL as EVENT_FILTER_ALL,
+    FILTER_CANCELLED as EVENT_FILTER_CANCELLED,
+)
 from event_manager.ui.views.venue_dialog import VenueDialog
 from event_manager.ui.views.venue_view import (
     FILTER_ACTIVE,
@@ -297,3 +309,396 @@ class MainWindowTests(unittest.TestCase):
             self.assertNotIsInstance(children[0], VenueView)
         finally:
             window.destroy()
+
+    def test_main_window_renders_event_view(self) -> None:
+        mock_venue_service = MagicMock()
+        mock_event_service = MagicMock()
+        with patch.object(EventView, "refresh"), patch.object(VenueView, "refresh"):
+            window = MainWindow(
+                self.root,
+                venue_service=mock_venue_service,
+                event_service=mock_event_service,
+            )
+            try:
+                window.show_page("events")
+                children = window._content_panel.winfo_children()
+                self.assertEqual(len(children), 1)
+                self.assertIsInstance(children[0], EventView)
+            finally:
+                window.destroy()
+
+
+class EventDialogValidationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = get_tk_root()
+        self.mock_service = MagicMock()
+        self.mock_venue_service = MagicMock()
+        self.sample_venue = Venue(
+            venue_id=10,
+            name="Hội trường Thống Nhất",
+            address="135 Nam Kỳ Khởi Nghĩa",
+            capacity=1000,
+            contact_phone="02838223652",
+            description="Địa điểm lịch sử",
+            is_active=True,
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+        self.dialog = EventDialog(
+            self.root,
+            service=self.mock_service,
+            venue_service=self.mock_venue_service,
+            initial_venues=[self.sample_venue],
+        )
+
+    def tearDown(self) -> None:
+        self.dialog.destroy()
+
+    def test_rejects_empty_title(self) -> None:
+        self.dialog._title_var.set("   ")
+        self.dialog._start_at_var.set("2030-05-10 08:00")
+        self.dialog._end_at_var.set("2030-05-10 11:30")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("tên sự kiện", self.dialog._error_var.get().lower())
+
+    def test_rejects_title_exceeding_200_chars(self) -> None:
+        self.dialog._title_var.set("A" * 201)
+        self.dialog._start_at_var.set("2030-05-10 08:00")
+        self.dialog._end_at_var.set("2030-05-10 11:30")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("200 ký tự", self.dialog._error_var.get())
+
+    def test_rejects_invalid_start_time(self) -> None:
+        self.dialog._title_var.set("Hội thảo Khoa học")
+        self.dialog._start_at_var.set("không phải ngày giờ")
+        self.dialog._end_at_var.set("2030-05-10 11:30")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("định dạng", self.dialog._error_var.get().lower())
+
+    def test_rejects_end_time_before_or_equal_start_time(self) -> None:
+        self.dialog._title_var.set("Hội thảo Khoa học")
+        self.dialog._start_at_var.set("2030-05-10 10:00")
+        self.dialog._end_at_var.set("2030-05-10 09:00")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("sau thời gian bắt đầu", self.dialog._error_var.get())
+
+    def test_rejects_non_integer_capacity(self) -> None:
+        self.dialog._title_var.set("Hội thảo Khoa học")
+        self.dialog._start_at_var.set("2030-05-10 08:00")
+        self.dialog._end_at_var.set("2030-05-10 11:30")
+        self.dialog._capacity_var.set("xyz")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("số nguyên", self.dialog._error_var.get().lower())
+
+    def test_rejects_capacity_exceeding_venue_capacity(self) -> None:
+        self.dialog._title_var.set("Hội thảo Khoa học")
+        self.dialog._start_at_var.set("2030-05-10 08:00")
+        self.dialog._end_at_var.set("2030-05-10 11:30")
+        self.dialog._capacity_var.set("2500")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("vượt quá sức chứa địa điểm", self.dialog._error_var.get())
+
+    def test_rejects_invalid_budget(self) -> None:
+        self.dialog._title_var.set("Hội thảo Khoa học")
+        self.dialog._start_at_var.set("2030-05-10 08:00")
+        self.dialog._end_at_var.set("2030-05-10 11:30")
+        self.dialog._budget_var.set("-50000")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("ngân sách", self.dialog._error_var.get().lower())
+
+    def test_accepts_valid_inputs(self) -> None:
+        self.dialog._title_var.set("  Ngày hội Khởi nghiệp 2030  ")
+        self.dialog._start_at_var.set("2030-06-15 09:00")
+        self.dialog._end_at_var.set("2030-06-15 17:00")
+        self.dialog._capacity_var.set("500")
+        self.dialog._budget_var.set("25000000.50")
+        self.dialog._desc_text.delete("1.0", tk.END)
+        self.dialog._desc_text.insert("1.0", "Sự kiện thường niên cho sinh viên")
+        self.dialog._status_var.set("Bản nháp")
+
+        validated = self.dialog._validate_client()
+        self.assertIsNotNone(validated)
+        assert validated is not None
+        data, status = validated
+        self.assertEqual(data.title, "Ngày hội Khởi nghiệp 2030")
+        self.assertEqual(data.venue_id, 10)
+        self.assertEqual(data.start_at, datetime(2030, 6, 15, 9, 0))
+        self.assertEqual(data.end_at, datetime(2030, 6, 15, 17, 0))
+        self.assertEqual(data.capacity_limit, 500)
+        self.assertEqual(data.budget, Decimal("25000000.50"))
+        self.assertEqual(data.description, "Sự kiện thường niên cho sinh viên")
+        self.assertEqual(status, "draft")
+
+    def test_dialog_loads_existing_event_for_edit(self) -> None:
+        existing = Event(
+            event_id=42,
+            venue_id=10,
+            title="Lễ Tốt nghiệp K20",
+            description="Có trao bằng danh dự",
+            start_at=datetime(2030, 7, 20, 8, 30),
+            end_at=datetime(2030, 7, 20, 11, 30),
+            capacity_limit=800,
+            budget=Decimal("50000000.00"),
+            status="scheduled",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+        edit_dialog = EventDialog(
+            self.root,
+            service=self.mock_service,
+            venue_service=self.mock_venue_service,
+            event=existing,
+            initial_venues=[self.sample_venue],
+        )
+        try:
+            self.assertEqual(edit_dialog._title_var.get(), "Lễ Tốt nghiệp K20")
+            self.assertEqual(edit_dialog._start_at_var.get(), "2030-07-20 08:30")
+            self.assertEqual(edit_dialog._end_at_var.get(), "2030-07-20 11:30")
+            self.assertEqual(edit_dialog._capacity_var.get(), "800")
+            self.assertEqual(edit_dialog._budget_var.get(), "50000000.00")
+            self.assertEqual(edit_dialog._status_var.get(), "Đã lên lịch")
+            desc = edit_dialog._desc_text.get("1.0", tk.END).strip()
+            self.assertEqual(desc, "Có trao bằng danh dự")
+        finally:
+            edit_dialog.destroy()
+
+
+class EventStatusDialogTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = get_tk_root()
+        self.mock_service = MagicMock()
+
+    def test_status_dialog_initializes_with_allowed_transitions_for_draft(self) -> None:
+        event = Event(
+            event_id=1,
+            venue_id=10,
+            title="Sự kiện nháp",
+            description=None,
+            start_at=datetime(2030, 1, 1, 9, 0),
+            end_at=datetime(2030, 1, 1, 11, 0),
+            capacity_limit=None,
+            budget=Decimal("0.00"),
+            status="draft",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+        dlg = EventStatusDialog(self.root, event=event, service=self.mock_service)
+        try:
+            self.assertIn("Đã lên lịch", dlg._allowed_statuses)
+            self.assertIn("Đã hủy", dlg._allowed_statuses)
+            self.assertNotIn("Đã hoàn thành", dlg._allowed_statuses)
+        finally:
+            dlg.destroy()
+
+    def test_status_dialog_initializes_with_allowed_transitions_for_scheduled(self) -> None:
+        event = Event(
+            event_id=2,
+            venue_id=10,
+            title="Sự kiện đã lên lịch",
+            description=None,
+            start_at=datetime(2030, 1, 1, 9, 0),
+            end_at=datetime(2030, 1, 1, 11, 0),
+            capacity_limit=None,
+            budget=Decimal("0.00"),
+            status="scheduled",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+        dlg = EventStatusDialog(self.root, event=event, service=self.mock_service)
+        try:
+            self.assertIn("Đã hoàn thành", dlg._allowed_statuses)
+            self.assertIn("Đã hủy", dlg._allowed_statuses)
+            self.assertNotIn("Bản nháp", dlg._allowed_statuses)
+        finally:
+            dlg.destroy()
+
+
+class EventDetailDialogTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = get_tk_root()
+        self.sample_venue = Venue(
+            venue_id=10,
+            name="Trung tâm Triển lãm",
+            address="91 Trần Hưng Đạo",
+            capacity=2000,
+            contact_phone=None,
+            description=None,
+            is_active=True,
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+        self.sample_event = Event(
+            event_id=101,
+            venue_id=10,
+            title="Triển lãm Công nghệ 2030",
+            description="Trưng bày các dự án AI",
+            start_at=datetime(2030, 9, 10, 8, 0),
+            end_at=datetime(2030, 9, 12, 18, 0),
+            capacity_limit=1500,
+            budget=Decimal("120000000.00"),
+            status="scheduled",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+
+    def test_detail_dialog_renders_information(self) -> None:
+        dlg = EventDetailDialog(
+            self.root, event=self.sample_event, venue=self.sample_venue
+        )
+        try:
+            self.assertTrue(dlg.winfo_exists())
+        finally:
+            dlg.destroy()
+
+
+class EventViewTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = get_tk_root()
+        self.mock_event_service = MagicMock()
+        self.mock_venue_service = MagicMock()
+        self.sample_events = [
+            Event(
+                event_id=1,
+                venue_id=10,
+                title="Hội thảo Python",
+                description="Mô tả sự kiện Python",
+                start_at=datetime(2030, 3, 15, 9, 0),
+                end_at=datetime(2030, 3, 15, 11, 30),
+                capacity_limit=100,
+                budget=Decimal("5000000.00"),
+                status="draft",
+                created_at=datetime.now(),
+                updated_at=datetime.now(),
+            ),
+            Event(
+                event_id=2,
+                venue_id=10,
+                title="Lễ Khai mạc Giải Bóng đá",
+                description=None,
+                start_at=datetime(2030, 4, 1, 7, 30),
+                end_at=datetime(2030, 4, 1, 10, 0),
+                capacity_limit=None,
+                budget=Decimal("15000000.00"),
+                status="scheduled",
+                created_at=datetime.now(),
+                updated_at=datetime.now(),
+            ),
+            Event(
+                event_id=3,
+                venue_id=10,
+                title="Sự kiện Đã xong",
+                description=None,
+                start_at=datetime(2030, 1, 1, 7, 30),
+                end_at=datetime(2030, 1, 1, 10, 0),
+                capacity_limit=None,
+                budget=Decimal("0.00"),
+                status="completed",
+                created_at=datetime.now(),
+                updated_at=datetime.now(),
+            ),
+            Event(
+                event_id=4,
+                venue_id=10,
+                title="Sự kiện Bị hủy",
+                description=None,
+                start_at=datetime(2030, 2, 1, 7, 30),
+                end_at=datetime(2030, 2, 1, 10, 0),
+                capacity_limit=None,
+                budget=Decimal("0.00"),
+                status="cancelled",
+                created_at=datetime.now(),
+                updated_at=datetime.now(),
+            ),
+        ]
+        with patch.object(EventView, "refresh"):
+            self.view = EventView(
+                self.root,
+                event_service=self.mock_event_service,
+                venue_service=self.mock_venue_service,
+            )
+
+    def tearDown(self) -> None:
+        self.view.destroy()
+
+    def test_render_events_populates_treeview(self) -> None:
+        self.view._is_loading = False
+        self.view._render_events(self.sample_events)
+        children = self.view._tree.get_children()
+        self.assertEqual(len(children), 4)
+        self.assertIn("4 sự kiện", self.view._count_var.get())
+
+        row1 = self.view._tree.item(children[0])
+        self.assertEqual(row1["values"][1], "Hội thảo Python")
+        self.assertEqual(row1["values"][3], "2030-03-15 09:00")
+        self.assertEqual(row1["values"][7], "Bản nháp")
+
+        row2 = self.view._tree.item(children[1])
+        self.assertEqual(row2["values"][1], "Lễ Khai mạc Giải Bóng đá")
+        self.assertEqual(row2["values"][7], "Đã lên lịch")
+
+    def test_render_empty_events(self) -> None:
+        self.view._is_loading = False
+        self.view._render_events([])
+        children = self.view._tree.get_children()
+        self.assertEqual(len(children), 0)
+        self.assertIn("0 sự kiện", self.view._count_var.get())
+
+    def test_selection_updates_buttons_for_draft_event(self) -> None:
+        self.view._is_loading = False
+        self.view._render_events(self.sample_events)
+        self.view._tree.selection_set("1")
+        self.view._on_tree_select(MagicMock())
+
+        self.assertEqual(str(self.view._btn_view["state"]), "normal")
+        self.assertEqual(str(self.view._btn_edit["state"]), "normal")
+        self.assertEqual(str(self.view._btn_status["state"]), "normal")
+        self.assertEqual(str(self.view._btn_delete["state"]), "normal")
+
+    def test_selection_updates_buttons_for_scheduled_event(self) -> None:
+        self.view._is_loading = False
+        self.view._render_events(self.sample_events)
+        self.view._tree.selection_set("2")
+        self.view._on_tree_select(MagicMock())
+
+        self.assertEqual(str(self.view._btn_view["state"]), "normal")
+        self.assertEqual(str(self.view._btn_edit["state"]), "normal")
+        self.assertEqual(str(self.view._btn_status["state"]), "normal")
+        self.assertEqual(str(self.view._btn_delete["state"]), "normal")
+
+    def test_selection_updates_buttons_for_completed_event(self) -> None:
+        self.view._is_loading = False
+        self.view._render_events(self.sample_events)
+        self.view._tree.selection_set("3")
+        self.view._on_tree_select(MagicMock())
+
+        self.assertEqual(str(self.view._btn_view["state"]), "normal")
+        self.assertEqual(str(self.view._btn_delete["state"]), "normal")
+        self.assertEqual(str(self.view._btn_edit["state"]), "disabled")
+        self.assertEqual(str(self.view._btn_status["state"]), "disabled")
+
+    def test_selection_updates_buttons_for_cancelled_event(self) -> None:
+        self.view._is_loading = False
+        self.view._render_events(self.sample_events)
+        self.view._tree.selection_set("4")
+        self.view._on_tree_select(MagicMock())
+
+        self.assertEqual(str(self.view._btn_view["state"]), "normal")
+        self.assertEqual(str(self.view._btn_delete["state"]), "normal")
+        self.assertEqual(str(self.view._btn_edit["state"]), "disabled")
+        self.assertEqual(str(self.view._btn_status["state"]), "disabled")
+
+    def test_refresh_resets_filters(self) -> None:
+        self.view._search_var.set("Hội thảo")
+        self.view._filter_var.set(EVENT_FILTER_CANCELLED)
+        with patch.object(self.view, "refresh") as mock_refresh:
+            self.view._on_refresh()
+            self.assertEqual(self.view._search_var.get(), "")
+            self.assertEqual(self.view._filter_var.get(), EVENT_FILTER_ALL)
+            mock_refresh.assert_called_once()

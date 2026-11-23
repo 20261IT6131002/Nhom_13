@@ -6,6 +6,7 @@ import tkinter as tk
 
 from event_manager.config import ConfigurationError, load_database_config
 from event_manager.database import DatabaseClient
+from event_manager.event_service import EventService
 from event_manager.ui.main_window import MainWindow
 from event_manager.venue_service import VenueService
 
@@ -20,13 +21,15 @@ def main() -> int:
     root.geometry("1180x720")
     root.minsize(960, 600)
 
-    service: VenueService | None = None
+    venue_service: VenueService | None = None
+    event_service: EventService | None = None
     service_error: str | None = None
 
     try:
         config = load_database_config()
         client = DatabaseClient(config)
-        service = VenueService(client)
+        venue_service = VenueService(client)
+        event_service = EventService(client)
     except ConfigurationError as exc:
         service_error = str(exc)
     except Exception as exc:
@@ -34,7 +37,8 @@ def main() -> int:
 
     main_window = MainWindow(
         root,
-        venue_service=service,
+        venue_service=venue_service,
+        event_service=event_service,
         service_error=service_error,
     )
     main_window.pack(fill=tk.BOTH, expand=True)
