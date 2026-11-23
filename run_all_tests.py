@@ -53,7 +53,10 @@ def load_suite(group: str) -> unittest.TestSuite:
     if group == "gui_components":
         return loader.loadTestsFromName("test_ui_views")
     if group == "gui_mock":
-        return loader.loadTestsFromName("test_venues_gui.VenueWidgetTests")
+        return loader.loadTestsFromNames((
+            "test_venues_gui.VenueWidgetTests",
+            "test_events_gui.EventWidgetTests",
+        ))
 
     from mysql_support import (
         TestDatabaseClient,
@@ -70,12 +73,15 @@ def load_suite(group: str) -> unittest.TestSuite:
 
         cases = (VenueIntegrationTests, EventIntegrationTests)
     else:
+        from test_events_gui import EventMySQLGuiTests
         from test_venues_gui import VenueMySQLGuiTests
 
-        cases = (VenueMySQLGuiTests,)
+        cases = (VenueMySQLGuiTests, EventMySQLGuiTests)
     for test_case in cases:
         test_case.database = database
-    return unittest.TestSuite(loader.loadTestsFromTestCase(case) for case in cases)
+    return unittest.TestSuite(
+        loader.loadTestsFromTestCase(case) for case in cases
+    )
 
 
 def run_suite(group: str) -> int:

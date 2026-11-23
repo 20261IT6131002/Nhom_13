@@ -1,7 +1,7 @@
 # Nhom_13
 Ứng dụng Quản lý Sự kiện với Tkinter và MySQL
 
-## Trạng thái hiện tại - Phase 1D.1
+## Trạng thái hiện tại - Phase 1D.3
 
 Ứng dụng có bộ khung desktop bằng Tkinter/ttk, thanh điều hướng và lớp kết nối
 MySQL. Lệnh kiểm tra database đọc cấu hình, kết nối server và đối chiếu tên các
@@ -9,9 +9,9 @@ bảng với danh sách yêu cầu của schema SQL. Backend Venues đã có mod
 repository, service và transaction cho CRUD địa điểm. Mục Địa điểm đã tích hợp
 backend vào giao diện Tkinter để thêm, sửa, tìm kiếm, lọc, đổi trạng thái và xóa.
 Bộ kiểm thử hồi quy chạy unit test, integration test và GUI automation bằng
-một lệnh. Backend Events hỗ trợ tìm kiếm, lọc, CRUD, chuyển trạng thái,
-kiểm tra lịch và sức chứa. Xem [bàn giao EventService](docs/events-backend.md).
-Màn hình Events và chức năng gửi email đang phát triển.
+một lệnh. Màn hình Sự kiện đã tích hợp tìm kiếm, lọc, xem chi tiết, CRUD và
+chuyển trạng thái. Xem [bàn giao EventService](docs/events-backend.md) để biết
+các quy tắc lịch, địa điểm và sức chứa. Chức năng gửi email đang phát triển.
 
 ## Yêu cầu môi trường
 
@@ -133,18 +133,19 @@ kết quả hoặc quá thời gian. Runner giới hạn mỗi nhóm ở 60 giâ
 | Unit | Cấu hình, kiểm tra database, nghiệp vụ Venues và Events, an toàn runner. Dùng mock hoặc connector giả ở ranh giới I/O. |
 | Integration MySQL | CRUD, tìm/lọc, trạng thái, sức chứa, trùng lịch, khóa ngoại và transaction của Venues và Events trên MySQL thật. |
 | GUI thành phần | Các test Tkinter hiện có cho theme, worker, kiểm tra dữ liệu form, bảng và điều hướng. Service được giả lập khi cần. |
-| GUI luồng thao tác (mock) | Nhấn nút Lưu để kiểm tra trường bắt buộc và sức chứa. Giả lập lỗi kết nối, kiểm tra thông báo rồi nhấn Làm mới để kiểm tra khả năng phục hồi. |
-| GUI luồng thao tác (MySQL) | Thêm, sửa, tìm/lọc, ngừng/kích hoạt, dữ liệu trùng, hủy và xác nhận xóa, mở lại màn hình. Widget, worker, service và MySQL chạy thật. Mock hộp thoại hệ điều hành để xác nhận nội dung và tự chọn câu trả lời. |
+| GUI luồng thao tác (mock) | Kiểm tra các trường form Venues và Events, định dạng ngày giờ, lỗi tải hoặc lưu, khả năng thử lại và chặn bấm Enter lặp khi đang lưu. |
+| GUI luồng thao tác (MySQL) | Thao tác qua widget, worker và service thật cho Venues và Events. Kiểm tra tìm/lọc, lưu, mở lại màn hình, ràng buộc nghiệp vụ và dữ liệu tham chiếu khi xóa. Hộp thoại hệ điều hành được giả lập để tự trả lời xác nhận. |
 
 Mọi kết nối ghi của integration và GUI đều dùng `event_management_test` với
 `event_test`. Runner kiểm tra schema trước khi chạy và kiểm tra database,
 tài khoản, role và quyền trên mỗi kết nối. Các test dọn fixture theo tiền tố
 riêng. Tiền tố fixture GUI được in trong log để truy vết nếu tiến trình bị
-dừng cưỡng bức hoặc mất kết nối trong lúc dọn. Bộ kiểm thử Venues không gửi email.
+dừng cưỡng bức hoặc mất kết nối trong lúc dọn. Bộ kiểm thử không gửi email.
 
-Các test widget dùng Tkinter ẩn. Cần kiểm tra trực quan bố cục ở các mức DPI,
-focus và điều hướng bằng bàn phím, hộp thoại hệ điều hành và thao tác chuột
-thực tế. Với các phase sau, bổ sung unit test cho quy tắc nghiệp vụ, integration
+Phần lớn test widget dùng cửa sổ Tkinter ẩn. Test phím Enter cần phiên desktop
+có thể cấp focus cho widget. Cần kiểm tra trực quan bố cục ở các mức DPI,
+thứ tự tab, hộp thoại hệ điều hành và thao tác chuột thực tế. Với các phase
+sau, bổ sung unit test cho quy tắc nghiệp vụ, integration
 test cho ràng buộc hoặc transaction mới, và luồng GUI cho thao tác người dùng
 mới. Chạy lại cùng lệnh để phát hiện hồi quy.
 

@@ -59,6 +59,11 @@ STATUS_FROM_DISPLAY: Final[dict[str, EventStatus]] = {
 }
 
 
+def _format_form_datetime(value: datetime) -> str:
+    precision = "seconds" if value.second else "minutes"
+    return value.isoformat(sep=" ", timespec=precision)
+
+
 def parse_vietnam_datetime(value: str, label: str) -> datetime:
     """Chuyển chuỗi ngày giờ sang datetime chuẩn không múi giờ và không microsecond."""
     cleaned = value.strip()
@@ -143,10 +148,10 @@ class EventDialog(tk.Toplevel):
         # Biến form
         self._title_var = tk.StringVar(value=event.title if event else "")
         self._start_at_var = tk.StringVar(
-            value=event.start_at.strftime("%Y-%m-%d %H:%M") if event else ""
+            value=_format_form_datetime(event.start_at) if event else ""
         )
         self._end_at_var = tk.StringVar(
-            value=event.end_at.strftime("%Y-%m-%d %H:%M") if event else ""
+            value=_format_form_datetime(event.end_at) if event else ""
         )
         self._capacity_var = tk.StringVar(
             value=str(event.capacity_limit) if event and event.capacity_limit else ""
@@ -501,6 +506,9 @@ class EventDialog(tk.Toplevel):
 
     def _on_save(self) -> None:
         """Xử lý sự kiện lưu sự kiện qua EventService."""
+        if self._btn_save.instate(["disabled"]):
+            return
+
         self._clear_error()
         validated = self._validate_client()
         if validated is None:
