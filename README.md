@@ -1,7 +1,7 @@
 # Nhom_13
 Ứng dụng Quản lý Sự kiện với Tkinter và MySQL
 
-## Trạng thái hiện tại - Phase 1F.3
+## Trạng thái hiện tại - Phase 1G.1
 
 Ứng dụng có bộ khung desktop bằng Tkinter/ttk, thanh điều hướng và lớp kết nối
 MySQL. Lệnh kiểm tra database đọc cấu hình, kết nối server và đối chiếu tên các
@@ -17,6 +17,8 @@ Xem [bàn giao AttendeeService](docs/attendees-backend.md) để biết ràng bu
 email và dữ liệu tham chiếu. Màn hình Đăng ký / Check-in hỗ trợ lọc, đăng ký,
 hủy, đăng ký lại và check-in.
 Xem [bàn giao RegistrationService](docs/registrations-backend.md).
+Backend Chi phí hỗ trợ CRUD danh mục và khoản chi, lọc theo sự kiện và danh
+mục, và tính tổng thực chi. Xem [bàn giao backend Chi phí](docs/expenses-backend.md).
 Chức năng gửi email đang phát triển.
 
 ## Yêu cầu môi trường
@@ -136,8 +138,8 @@ kết quả hoặc quá thời gian. Runner giới hạn mỗi nhóm ở 60 giâ
 
 | Nhóm | Phạm vi |
 | --- | --- |
-| Unit | Cấu hình, kiểm tra database, nghiệp vụ địa điểm, sự kiện, người tham dự, đăng ký và an toàn runner. Dùng mock hoặc connector giả ở ranh giới I/O. |
-| Integration MySQL | CRUD, tìm/lọc, ràng buộc và transaction trên MySQL thật, gồm cả tranh suất đăng ký cuối và gửi đăng ký trùng đồng thời. |
+| Unit | Cấu hình, kiểm tra database, nghiệp vụ địa điểm, sự kiện, người tham dự, đăng ký, chi phí và an toàn runner. Dùng mock hoặc connector giả ở ranh giới I/O. |
+| Integration MySQL | CRUD, tìm/lọc, ràng buộc và transaction trên MySQL thật, gồm cả tranh suất đăng ký cuối, gửi đăng ký trùng đồng thời và tổng thực chi bằng `Decimal`. |
 | GUI thành phần | Các test Tkinter hiện có cho theme, worker, kiểm tra dữ liệu form, bảng và điều hướng. Service được giả lập khi cần. |
 | GUI luồng thao tác (mock) | Kiểm tra form, xử lý lỗi và thử lại, chặn thao tác lặp, kiểm tra vòng đời worker và kết quả tải số chỗ khi đổi lựa chọn. |
 | GUI luồng thao tác (MySQL) | Kiểm tra Venues, Events, Attendees và Registrations qua widget, worker và service thật. Bao gồm số chỗ, đăng ký lại và các mốc giờ check-in với đồng hồ được kiểm soát trong test. Hộp thoại hệ điều hành được giả lập để tự trả lời xác nhận. |
