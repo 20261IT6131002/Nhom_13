@@ -278,7 +278,7 @@ class AttendeeView(ttk.Frame):
             else:
                 messagebox.showerror(
                     "Lỗi hệ thống",
-                    f"Đã xảy ra lỗi không mong muốn:\n{exc}",
+                    "Không thể tải danh sách người tham dự. Hãy thử lại.",
                     parent=self,
                 )
 
@@ -387,7 +387,11 @@ class AttendeeView(ttk.Frame):
 
     def _on_edit(self) -> None:
         """Mở hộp thoại chỉnh sửa người tham dự đang chọn."""
-        if self._service is None or self._selected_attendee is None:
+        if (
+            self._service is None
+            or self._selected_attendee is None
+            or self._is_loading
+        ):
             return
 
         AttendeeDialog(
@@ -410,7 +414,11 @@ class AttendeeView(ttk.Frame):
 
     def _on_delete(self) -> None:
         """Xác nhận và xóa người tham dự qua AttendeeService."""
-        if self._service is None or self._selected_attendee is None:
+        if (
+            self._service is None
+            or self._selected_attendee is None
+            or self._is_loading
+        ):
             return
 
         attendee = self._selected_attendee
@@ -424,6 +432,7 @@ class AttendeeView(ttk.Frame):
         if not confirm:
             return
 
+        self._is_loading = True
         self._set_ui_busy(True)
         self._count_var.set("Đang xóa người tham dự...")
 
@@ -432,16 +441,15 @@ class AttendeeView(ttk.Frame):
             self._service.delete_attendee(attendee.attendee_id)
 
         def on_success(_result: None) -> None:
-            self._set_ui_busy(False)
             messagebox.showinfo(
                 "Thành công",
                 f"Đã xóa người tham dự '{attendee.full_name}' thành công.",
                 parent=self,
             )
+            self._is_loading = False
             self.refresh()
 
         def on_error(exc: Exception) -> None:
-            self._set_ui_busy(False)
             if isinstance(exc, AttendeeInUseError):
                 messagebox.showwarning(
                     "Không thể xóa",
@@ -457,9 +465,10 @@ class AttendeeView(ttk.Frame):
             else:
                 messagebox.showerror(
                     "Lỗi hệ thống",
-                    f"Đã xảy ra lỗi:\n{exc}",
+                    "Không thể xóa người tham dự. Hãy thử lại.",
                     parent=self,
                 )
+            self._is_loading = False
             self.refresh()
 
         run_async(self, task, on_success, on_error)

@@ -56,6 +56,7 @@ def load_suite(group: str) -> unittest.TestSuite:
         return loader.loadTestsFromNames((
             "test_venues_gui.VenueWidgetTests",
             "test_events_gui.EventWidgetTests",
+            "test_attendees_gui.AttendeeWidgetTests",
         ))
 
     from mysql_support import (
@@ -78,10 +79,13 @@ def load_suite(group: str) -> unittest.TestSuite:
             AttendeeIntegrationTests,
         )
     else:
+        from test_attendees_gui import AttendeeMySQLGuiTests
         from test_events_gui import EventMySQLGuiTests
         from test_venues_gui import VenueMySQLGuiTests
 
-        cases = (VenueMySQLGuiTests, EventMySQLGuiTests)
+        cases = (
+            VenueMySQLGuiTests, EventMySQLGuiTests, AttendeeMySQLGuiTests,
+        )
     for test_case in cases:
         test_case.database = database
     return unittest.TestSuite(

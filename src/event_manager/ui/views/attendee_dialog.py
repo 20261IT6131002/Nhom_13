@@ -79,6 +79,7 @@ class AttendeeDialog(tk.Toplevel):
         self.geometry(f"{width}x{height}+{pos_x}+{pos_y}")
 
         self.bind("<Escape>", lambda _: self._on_cancel())
+        self.protocol("WM_DELETE_WINDOW", self._on_cancel)
         self._name_entry.focus_set()
 
     def _build_ui(self) -> None:
@@ -238,6 +239,9 @@ class AttendeeDialog(tk.Toplevel):
 
     def _on_save(self) -> None:
         """Xử lý sự kiện lưu người tham dự qua AttendeeService."""
+        if self._btn_save.instate(["disabled"]):
+            return
+
         self._clear_error()
         data = self._validate_client()
         if data is None:
@@ -270,7 +274,7 @@ class AttendeeDialog(tk.Toplevel):
             elif isinstance(exc, DatabaseError):
                 self._show_error(f"Lỗi cơ sở dữ liệu: {exc}")
             else:
-                self._show_error(f"Đã xảy ra lỗi không mong muốn: {exc}")
+                self._show_error("Không thể lưu người tham dự. Hãy thử lại.")
 
         run_async(self, task, on_success, on_error)
 
@@ -283,7 +287,8 @@ class AttendeeDialog(tk.Toplevel):
             self._btn_cancel.configure(state="normal")
 
     def _on_cancel(self) -> None:
-        self.destroy()
+        if self._btn_cancel.instate(["!disabled"]):
+            self.destroy()
 
 
 class AttendeeDetailDialog(tk.Toplevel):

@@ -21,6 +21,7 @@ def run_async(
     Kết quả hoặc ngoại lệ được đưa vào queue và kiểm tra định kỳ bằng after().
     """
     result_queue: queue.Queue[tuple[bool, Any]] = queue.Queue()
+    pending_poll: str | None = None
 
     def worker() -> None:
         try:
@@ -29,7 +30,13 @@ def run_async(
         except Exception as exc:
             result_queue.put((False, exc))
 
+    def cancel_poll(event: tk.Event) -> None:
+        if event.widget is widget and pending_poll is not None:
+            widget.after_cancel(pending_poll)
+
     def poll_result() -> None:
+        nonlocal pending_poll
+        pending_poll = None
         try:
             if not widget.winfo_exists():
                 return
@@ -39,14 +46,16 @@ def run_async(
         try:
             success, payload = result_queue.get_nowait()
         except queue.Empty:
-            widget.after(poll_interval_ms, poll_result)
+            pending_poll = widget.after(poll_interval_ms, poll_result)
             return
 
+        widget.unbind("<Destroy>", destroy_handler)
         if success:
             on_success(payload)
         else:
             on_error(payload)
 
+    destroy_handler = widget.bind("<Destroy>", cancel_poll, add="+")
     thread = threading.Thread(target=worker, daemon=True)
     thread.start()
-    widget.after(poll_interval_ms, poll_result)
+    pending_poll = widget.after(poll_interval_ms, poll_result)
