@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 
 from event_manager.attendee import Attendee, AttendeeInput
 from event_manager.event import Event, EventInput
+from event_manager.registration import Registration
 from event_manager.ui.main_window import NAVIGATION_ITEMS, MainWindow
 from event_manager.ui.theme import setup_theme
 from event_manager.ui.views.attendee_dialog import (
@@ -27,6 +28,14 @@ from event_manager.ui.views.event_view import (
     EventView,
     FILTER_ALL as EVENT_FILTER_ALL,
     FILTER_CANCELLED as EVENT_FILTER_CANCELLED,
+)
+from event_manager.ui.views.registration_dialog import (
+    RegistrationDetailDialog,
+    RegistrationDialog,
+)
+from event_manager.ui.views.registration_view import (
+    FILTER_ALL as REGISTRATION_FILTER_ALL,
+    RegistrationView,
 )
 from event_manager.ui.views.venue_dialog import VenueDialog
 from event_manager.ui.views.venue_view import (
@@ -349,6 +358,30 @@ class MainWindowTests(unittest.TestCase):
                 children = window._content_panel.winfo_children()
                 self.assertEqual(len(children), 1)
                 self.assertIsInstance(children[0], AttendeeView)
+            finally:
+                window.destroy()
+
+    def test_registrations_item_present_in_navigation(self) -> None:
+        keys = [item[0] for item in NAVIGATION_ITEMS]
+        self.assertIn("registrations", keys)
+
+    def test_main_window_renders_registration_view(self) -> None:
+        mock_reg_service = MagicMock()
+        with (
+            patch.object(RegistrationView, "refresh"),
+            patch.object(EventView, "refresh"),
+            patch.object(VenueView, "refresh"),
+            patch.object(AttendeeView, "refresh"),
+        ):
+            window = MainWindow(
+                self.root,
+                registration_service=mock_reg_service,
+            )
+            try:
+                window.show_page("registrations")
+                children = window._content_panel.winfo_children()
+                self.assertEqual(len(children), 1)
+                self.assertIsInstance(children[0], RegistrationView)
             finally:
                 window.destroy()
 
@@ -930,4 +963,342 @@ class AttendeeViewTests(unittest.TestCase):
         with patch.object(self.view, "refresh") as mock_refresh:
             self.view._on_refresh()
             self.assertEqual(self.view._search_var.get(), "")
+            mock_refresh.assert_called_once()
+
+
+class RegistrationDialogValidationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = get_tk_root()
+        self.mock_service = MagicMock()
+        self.sample_event = Event(
+            event_id=1,
+            venue_id=10,
+            title="Tech Conf 2026",
+            description=None,
+            start_at=datetime(2026, 12, 1, 9, 0),
+            end_at=datetime(2026, 12, 1, 17, 0),
+            capacity_limit=100,
+            budget=Decimal("50000000"),
+            status="draft",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+        self.sample_attendee = Attendee(
+            attendee_id=5,
+            full_name="Nguyễn Văn A",
+            email="a@example.com",
+            phone="0901112233",
+            organization="Đại học ABC",
+            notes=None,
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+        self.dialog = RegistrationDialog(
+            self.root,
+            service=self.mock_service,
+            events=[self.sample_event],
+            attendees=[self.sample_attendee],
+        )
+
+    def tearDown(self) -> None:
+        self.dialog.destroy()
+
+    def test_rejects_unselected_event(self) -> None:
+        self.dialog._event_combo.set("")
+        self.dialog._attendee_combo.set("Nguyễn Văn A (a@example.com)")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("sự kiện", self.dialog._error_var.get().lower())
+
+    def test_rejects_unselected_attendee(self) -> None:
+        self.dialog._event_combo.set("Tech Conf 2026")
+        self.dialog._attendee_combo.set("")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("người tham dự", self.dialog._error_var.get().lower())
+
+    def test_rejects_notes_exceeding_limit(self) -> None:
+        self.dialog._event_combo.set("Tech Conf 2026")
+        self.dialog._attendee_combo.set("Nguyễn Văn A (a@example.com)")
+        self.dialog._notes_text.delete("1.0", tk.END)
+        self.dialog._notes_text.insert("1.0", "X" * 501)
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("500 ký tự", self.dialog._error_var.get())
+
+    def test_accepts_valid_inputs(self) -> None:
+        self.dialog._event_combo.set("Tech Conf 2026")
+        self.dialog._attendee_combo.set("Nguyễn Văn A (a@example.com)")
+        self.dialog._notes_text.delete("1.0", tk.END)
+        self.dialog._notes_text.insert("1.0", "Khách mời VIP")
+        result = self.dialog._validate_client()
+        self.assertIsNotNone(result)
+        assert result is not None
+        event_id, attendee_id, notes = result
+        self.assertEqual(event_id, 1)
+        self.assertEqual(attendee_id, 5)
+        self.assertEqual(notes, "Khách mời VIP")
+
+
+class RegistrationDetailDialogTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = get_tk_root()
+        self.mock_service = MagicMock()
+        self.sample_event = Event(
+            event_id=1,
+            venue_id=10,
+            title="Tech Conf 2026",
+            description=None,
+            start_at=datetime(2026, 12, 1, 9, 0),
+            end_at=datetime(2026, 12, 1, 17, 0),
+            capacity_limit=100,
+            budget=Decimal("50000000"),
+            status="scheduled",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+        self.sample_attendee = Attendee(
+            attendee_id=5,
+            full_name="Nguyễn Văn A",
+            email="a@example.com",
+            phone="0901112233",
+            organization="Đại học ABC",
+            notes=None,
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+
+    def test_dialog_displays_info(self) -> None:
+        reg = Registration(
+            registration_id=100,
+            event_id=1,
+            attendee_id=5,
+            status="registered",
+            registered_at=datetime(2026, 11, 20, 10, 0),
+            check_in_at=None,
+            notes="Ghi chú đăng ký",
+            updated_at=datetime(2026, 11, 20, 10, 0),
+        )
+        dlg = RegistrationDetailDialog(
+            self.root,
+            registration=reg,
+            event=self.sample_event,
+            attendee=self.sample_attendee,
+            on_checkin_request=MagicMock(),
+            on_cancel_request=MagicMock(),
+            on_reactivate_request=MagicMock(),
+        )
+        try:
+            self.assertIsNotNone(dlg._btn_checkin)
+            self.assertIsNotNone(dlg._btn_cancel)
+            self.assertIsNone(dlg._btn_reactivate)
+        finally:
+            dlg.destroy()
+
+    def test_button_states_for_cancelled_and_attended(self) -> None:
+        reg_cancelled = Registration(
+            registration_id=101,
+            event_id=1,
+            attendee_id=5,
+            status="cancelled",
+            registered_at=datetime(2026, 11, 20, 10, 0),
+            check_in_at=None,
+            notes=None,
+            updated_at=datetime(2026, 11, 20, 10, 0),
+        )
+        dlg_c = RegistrationDetailDialog(
+            self.root,
+            registration=reg_cancelled,
+            event=self.sample_event,
+            attendee=self.sample_attendee,
+            on_checkin_request=MagicMock(),
+            on_cancel_request=MagicMock(),
+            on_reactivate_request=MagicMock(),
+        )
+        try:
+            self.assertIsNone(dlg_c._btn_checkin)
+            self.assertIsNone(dlg_c._btn_cancel)
+            self.assertIsNotNone(dlg_c._btn_reactivate)
+        finally:
+            dlg_c.destroy()
+
+        reg_attended = Registration(
+            registration_id=102,
+            event_id=1,
+            attendee_id=5,
+            status="attended",
+            registered_at=datetime(2026, 11, 20, 10, 0),
+            check_in_at=datetime(2026, 12, 1, 8, 45),
+            notes=None,
+            updated_at=datetime(2026, 12, 1, 8, 45),
+        )
+        dlg_a = RegistrationDetailDialog(
+            self.root,
+            registration=reg_attended,
+            event=self.sample_event,
+            attendee=self.sample_attendee,
+            on_checkin_request=MagicMock(),
+            on_cancel_request=MagicMock(),
+            on_reactivate_request=MagicMock(),
+        )
+        try:
+            self.assertIsNone(dlg_a._btn_checkin)
+            self.assertIsNone(dlg_a._btn_cancel)
+            self.assertIsNone(dlg_a._btn_reactivate)
+        finally:
+            dlg_a.destroy()
+
+
+class RegistrationViewTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = get_tk_root()
+        self.mock_reg_service = MagicMock()
+        self.mock_event_service = MagicMock()
+        self.mock_attendee_service = MagicMock()
+
+        self.sample_events = [
+            Event(
+                event_id=1,
+                venue_id=10,
+                title="Hội thảo Python",
+                description=None,
+                start_at=datetime(2026, 12, 1, 9, 0),
+                end_at=datetime(2026, 12, 1, 17, 0),
+                capacity_limit=100,
+                budget=Decimal("10000000"),
+                status="scheduled",
+                created_at=datetime.now(),
+                updated_at=datetime.now(),
+            )
+        ]
+        self.sample_attendees = [
+            Attendee(
+                attendee_id=1,
+                full_name="Nguyễn Văn A",
+                email="a@example.com",
+                phone="0901112233",
+                organization="Công ty A",
+                notes=None,
+                created_at=datetime.now(),
+                updated_at=datetime.now(),
+            ),
+            Attendee(
+                attendee_id=2,
+                full_name="Trần Thị B",
+                email="b@example.com",
+                phone="0902223344",
+                organization="Công ty B",
+                notes=None,
+                created_at=datetime.now(),
+                updated_at=datetime.now(),
+            ),
+        ]
+        self.sample_registrations = [
+            Registration(
+                registration_id=1,
+                event_id=1,
+                attendee_id=1,
+                status="registered",
+                registered_at=datetime(2026, 11, 20, 8, 30),
+                check_in_at=None,
+                notes="Ghi chú 1",
+                updated_at=datetime.now(),
+            ),
+            Registration(
+                registration_id=2,
+                event_id=1,
+                attendee_id=2,
+                status="attended",
+                registered_at=datetime(2026, 11, 20, 9, 0),
+                check_in_at=datetime(2026, 12, 1, 8, 45),
+                notes=None,
+                updated_at=datetime.now(),
+            ),
+            Registration(
+                registration_id=3,
+                event_id=1,
+                attendee_id=2,
+                status="cancelled",
+                registered_at=datetime(2026, 11, 20, 9, 15),
+                check_in_at=None,
+                notes=None,
+                updated_at=datetime.now(),
+            ),
+        ]
+        with patch.object(RegistrationView, "refresh"):
+            self.view = RegistrationView(
+                self.root,
+                registration_service=self.mock_reg_service,
+                event_service=self.mock_event_service,
+                attendee_service=self.mock_attendee_service,
+            )
+            self.view._events_by_id = {e.event_id: e for e in self.sample_events}
+            self.view._attendees_by_id = {a.attendee_id: a for a in self.sample_attendees}
+
+    def tearDown(self) -> None:
+        self.view.destroy()
+
+    def test_render_registrations_populates_treeview(self) -> None:
+        self.view._is_loading = False
+        self.view._render_registrations(self.sample_registrations)
+        children = self.view._tree.get_children()
+        self.assertEqual(len(children), 3)
+        self.assertIn("3 đăng ký", self.view._count_var.get())
+
+        row1 = self.view._tree.item(children[0])
+        self.assertEqual(row1["values"][1], "Hội thảo Python")
+        self.assertEqual(row1["values"][2], "Nguyễn Văn A")
+        self.assertEqual(row1["values"][4], "Đã đăng ký")
+        self.assertEqual(row1["values"][5], "-")
+
+        row2 = self.view._tree.item(children[1])
+        self.assertEqual(row2["values"][4], "Đã tham dự")
+        self.assertIn("2026-12-01", str(row2["values"][5]))
+
+    def test_render_empty_registrations(self) -> None:
+        self.view._is_loading = False
+        self.view._render_registrations([])
+        children = self.view._tree.get_children()
+        self.assertEqual(len(children), 0)
+        self.assertIn("0 đăng ký", self.view._count_var.get())
+
+    def test_selection_updates_buttons(self) -> None:
+        self.view._is_loading = False
+        self.view._render_registrations(self.sample_registrations)
+
+        # Chưa chọn dòng nào
+        self.assertEqual(str(self.view._btn_view["state"]), "disabled")
+        self.assertEqual(str(self.view._btn_checkin["state"]), "disabled")
+        self.assertEqual(str(self.view._btn_cancel["state"]), "disabled")
+        self.assertEqual(str(self.view._btn_reactivate["state"]), "disabled")
+
+        # Chọn dòng 1 (registered)
+        self.view._tree.selection_set("1")
+        self.view._on_tree_select(MagicMock())
+        self.assertEqual(str(self.view._btn_view["state"]), "normal")
+        self.assertEqual(str(self.view._btn_checkin["state"]), "normal")
+        self.assertEqual(str(self.view._btn_cancel["state"]), "normal")
+        self.assertEqual(str(self.view._btn_reactivate["state"]), "disabled")
+
+        # Chọn dòng 2 (attended)
+        self.view._tree.selection_set("2")
+        self.view._on_tree_select(MagicMock())
+        self.assertEqual(str(self.view._btn_view["state"]), "normal")
+        self.assertEqual(str(self.view._btn_checkin["state"]), "disabled")
+        self.assertEqual(str(self.view._btn_cancel["state"]), "disabled")
+        self.assertEqual(str(self.view._btn_reactivate["state"]), "disabled")
+
+        # Chọn dòng 3 (cancelled)
+        self.view._tree.selection_set("3")
+        self.view._on_tree_select(MagicMock())
+        self.assertEqual(str(self.view._btn_view["state"]), "normal")
+        self.assertEqual(str(self.view._btn_checkin["state"]), "disabled")
+        self.assertEqual(str(self.view._btn_cancel["state"]), "disabled")
+        self.assertEqual(str(self.view._btn_reactivate["state"]), "normal")
+
+    def test_refresh_resets_filters(self) -> None:
+        self.view._status_filter_var.set("Đã tham dự")
+        with patch.object(self.view, "refresh") as mock_refresh:
+            self.view._on_refresh()
+            self.assertEqual(self.view._status_filter_var.get(), REGISTRATION_FILTER_ALL)
             mock_refresh.assert_called_once()

@@ -8,6 +8,7 @@ from typing import Final
 
 from event_manager.attendee_service import AttendeeService
 from event_manager.event_service import EventService
+from event_manager.registration_service import RegistrationService
 from event_manager.ui.theme import (
     COLOR_APP_BG,
     COLOR_BORDER,
@@ -21,6 +22,7 @@ from event_manager.ui.theme import (
 )
 from event_manager.ui.views.attendee_view import AttendeeView
 from event_manager.ui.views.event_view import EventView
+from event_manager.ui.views.registration_view import RegistrationView
 from event_manager.ui.views.venue_view import VenueView
 from event_manager.venue_service import VenueService
 
@@ -30,6 +32,7 @@ NAVIGATION_ITEMS: Final[tuple[tuple[str, str], ...]] = (
     ("events", "Sự kiện"),
     ("venues", "Địa điểm"),
     ("attendees", "Người tham dự"),
+    ("registrations", "Đăng ký / Check-in"),
     ("expenses", "Chi phí"),
     ("sponsors", "Tài trợ"),
     ("email", "Email"),
@@ -55,12 +58,14 @@ class MainWindow(ttk.Frame):
         venue_service: VenueService | None = None,
         event_service: EventService | None = None,
         attendee_service: AttendeeService | None = None,
+        registration_service: RegistrationService | None = None,
         service_error: str | None = None,
     ) -> None:
         super().__init__(master, style="App.TFrame")
         self._venue_service = venue_service
         self._event_service = event_service
         self._attendee_service = attendee_service
+        self._registration_service = registration_service
         self._service_error = service_error
 
         self._navigation_buttons: dict[str, ttk.Button] = {}
@@ -78,6 +83,8 @@ class MainWindow(ttk.Frame):
             initial_page = "venues"
         elif self._attendee_service is not None:
             initial_page = "attendees"
+        elif self._registration_service is not None:
+            initial_page = "registrations"
         else:
             initial_page = "overview"
         self.show_page(initial_page)
@@ -165,6 +172,7 @@ class MainWindow(ttk.Frame):
             self._venue_service is not None
             or self._event_service is not None
             or self._attendee_service is not None
+            or self._registration_service is not None
         ):
             status_text = "Sẵn sàng · Đã kết nối cơ sở dữ liệu MySQL"
         else:
@@ -199,8 +207,20 @@ class MainWindow(ttk.Frame):
             self._render_venues_page()
         elif page_key == "attendees":
             self._render_attendees_page()
+        elif page_key == "registrations":
+            self._render_registrations_page()
         else:
             self._render_placeholder_page(page_key)
+
+    def _render_registrations_page(self) -> None:
+        """Hiển thị màn hình Quản lý đăng ký tham dự và check-in."""
+        registration_view = RegistrationView(
+            self._content_panel,
+            registration_service=self._registration_service,
+            event_service=self._event_service,
+            attendee_service=self._attendee_service,
+        )
+        registration_view.pack(fill=tk.BOTH, expand=True)
 
     def _render_attendees_page(self) -> None:
         """Hiển thị màn hình Quản lý người tham dự kết nối với backend."""
