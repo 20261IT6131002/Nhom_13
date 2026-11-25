@@ -1,7 +1,7 @@
 # Nhom_13
 Ứng dụng Quản lý Sự kiện với Tkinter và MySQL
 
-## Trạng thái hiện tại - Phase 1G.1
+## Trạng thái hiện tại - Phase 1H.1
 
 Ứng dụng có bộ khung desktop bằng Tkinter/ttk, thanh điều hướng và lớp kết nối
 MySQL. Lệnh kiểm tra database đọc cấu hình, kết nối server và đối chiếu tên các
@@ -17,8 +17,10 @@ Xem [bàn giao AttendeeService](docs/attendees-backend.md) để biết ràng bu
 email và dữ liệu tham chiếu. Màn hình Đăng ký / Check-in hỗ trợ lọc, đăng ký,
 hủy, đăng ký lại và check-in.
 Xem [bàn giao RegistrationService](docs/registrations-backend.md).
-Backend Chi phí hỗ trợ CRUD danh mục và khoản chi, lọc theo sự kiện và danh
+Màn hình Chi phí hỗ trợ CRUD danh mục và khoản chi, lọc theo sự kiện và danh
 mục, và tính tổng thực chi. Xem [bàn giao backend Chi phí](docs/expenses-backend.md).
+Backend Tài trợ hỗ trợ hồ sơ nhà tài trợ, khoản tài trợ theo sự kiện và tổng
+cam kết, thực nhận. Xem [bàn giao backend Tài trợ](docs/sponsorships-backend.md).
 Chức năng gửi email đang phát triển.
 
 ## Yêu cầu môi trường
