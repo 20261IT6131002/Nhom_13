@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+import re
 import tkinter as tk
 from tkinter import messagebox, ttk
 from typing import Callable, Final
@@ -92,6 +93,7 @@ class ExpenseCategoryDialog(tk.Toplevel):
 
         self.bind("<Return>", lambda _: self._on_save())
         self.bind("<Escape>", lambda _: self._on_cancel())
+        self.protocol("WM_DELETE_WINDOW", self._on_cancel)
         self._name_entry.focus_set()
 
     def _build_ui(self) -> None:
@@ -236,9 +238,9 @@ class ExpenseCategoryDialog(tk.Toplevel):
             elif isinstance(exc, (ExpenseValidationError, ExpenseCategoryNotFoundError)):
                 self._show_error(str(exc))
             elif isinstance(exc, DatabaseError):
-                self._show_error(f"Lỗi cơ sở dữ liệu:\n{exc}")
+                self._show_error("Lỗi cơ sở dữ liệu. Vui lòng thử lại.")
             else:
-                self._show_error(f"Đã xảy ra lỗi không mong muốn: {exc}")
+                self._show_error("Đã xảy ra lỗi không mong muốn. Vui lòng thử lại.")
 
         run_async(self, task, on_success, on_error)
 
@@ -422,6 +424,7 @@ class ExpenseDialog(tk.Toplevel):
 
         self.bind("<Return>", lambda _: self._on_save())
         self.bind("<Escape>", lambda _: self._on_cancel())
+        self.protocol("WM_DELETE_WINDOW", self._on_cancel)
         self._desc_entry.focus_set()
 
     def _build_ui(
@@ -700,13 +703,17 @@ class ExpenseDialog(tk.Toplevel):
             return None
 
         # 4. Số tiền
-        amount_raw = self._amount_var.get().strip().replace(",", "")
+        amount_raw = self._amount_var.get().strip()
         if not amount_raw:
             self._show_error("Số tiền không được để trống.")
             self._amount_entry.focus_set()
             return None
         try:
-            amount = Decimal(amount_raw)
+            if "," in amount_raw and not re.fullmatch(
+                r"[+-]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?", amount_raw,
+            ):
+                raise InvalidOperation
+            amount = Decimal(amount_raw.replace(",", ""))
         except InvalidOperation:
             self._show_error("Số tiền phải là số thập phân hợp lệ (ví dụ: 500000 hoặc 1500000.50).")
             self._amount_entry.focus_set()
@@ -795,9 +802,9 @@ class ExpenseDialog(tk.Toplevel):
             elif isinstance(exc, (ExpenseValidationError, ExpenseNotFoundError, ExpenseCategoryNotFoundError, EventNotFoundError)):
                 self._show_error(str(exc))
             elif isinstance(exc, DatabaseError):
-                self._show_error(f"Lỗi cơ sở dữ liệu:\n{exc}")
+                self._show_error("Lỗi cơ sở dữ liệu. Vui lòng thử lại.")
             else:
-                self._show_error(f"Đã xảy ra lỗi không mong muốn: {exc}")
+                self._show_error("Đã xảy ra lỗi không mong muốn. Vui lòng thử lại.")
 
         run_async(self, task, on_success, on_error)
 

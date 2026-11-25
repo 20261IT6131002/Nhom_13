@@ -90,6 +90,10 @@ class ExpenseView(ttk.Frame):
         self._selected_category: ExpenseCategory | None = None
         self._is_loading_expenses = False
         self._is_loading_categories = False
+        self._expense_load_id = 0
+        self._category_load_id = 0
+        self._expense_write_pending = False
+        self._category_write_pending = False
 
         # Biến lọc Tab 1: Khoản chi
         self._exp_event_filter_var = tk.StringVar(value=FILTER_ALL_EVENTS)
@@ -544,9 +548,11 @@ class ExpenseView(ttk.Frame):
 
     def _load_expenses(self) -> None:
         """Tải danh sách khoản chi và tính toán ngân sách / thực chi."""
-        if self._expense_service is None or self._is_loading_expenses:
+        if self._expense_service is None:
             return
 
+        self._expense_load_id += 1
+        load_id = self._expense_load_id
         self._is_loading_expenses = True
         self._exp_count_var.set("Đang tải dữ liệu...")
         self._set_expenses_busy(True)
@@ -565,27 +571,17 @@ class ExpenseView(ttk.Frame):
 
             events_map: dict[int, Event] = {}
             if self._event_service is not None:
-                try:
-                    events = self._event_service.list_events()
-                    events_map = {e.event_id: e for e in events}
-                except Exception:
-                    pass
+                events = self._event_service.list_events()
+                events_map = {event.event_id: event for event in events}
 
             categories_map: dict[int, ExpenseCategory] = {}
             if self._category_service is not None:
-                try:
-                    categories = self._category_service.list_categories()
-                    categories_map = {c.category_id: c for c in categories}
-                except Exception:
-                    pass
+                categories = self._category_service.list_categories()
+                categories_map = {cat.category_id: cat for cat in categories}
 
-            # Tính tổng thực chi toàn sự kiện (nếu đã chọn sự kiện)
             total_event_actual: Decimal | None = None
             if event_id is not None:
-                try:
-                    total_event_actual = self._expense_service.total_for_event(event_id)
-                except Exception:
-                    pass
+                total_event_actual = self._expense_service.total_for_event(event_id)
 
             return expenses, events_map, categories_map, total_event_actual
 
@@ -597,6 +593,8 @@ class ExpenseView(ttk.Frame):
                 Decimal | None,
             ]
         ) -> None:
+            if load_id != self._expense_load_id:
+                return
             self._is_loading_expenses = False
             self._set_expenses_busy(False)
             expenses, events_map, categories_map, total_event_actual = result
@@ -608,20 +606,27 @@ class ExpenseView(ttk.Frame):
             self._update_budget_summary(event_id, total_event_actual)
 
         def on_error(exc: Exception) -> None:
+            if load_id != self._expense_load_id:
+                return
             self._is_loading_expenses = False
             self._set_expenses_busy(False)
             self._render_expenses([])
-            self._exp_count_var.set("Lỗi kết nối cơ sở dữ liệu.")
+            self._exp_count_var.set("Không thể tải danh sách khoản chi.")
+            self._budget_event_title_var.set("Không thể tải số liệu")
+            self._budget_val_var.set("-")
+            self._actual_val_var.set("-")
+            self._diff_val_var.set("-")
+            self._diff_status_var.set("")
             if isinstance(exc, DatabaseError):
                 messagebox.showerror(
                     "Lỗi cơ sở dữ liệu",
-                    f"Không thể tải danh sách khoản chi:\n{exc}",
+                    "Không thể tải danh sách khoản chi. Vui lòng thử lại.",
                     parent=self,
                 )
             elif isinstance(exc, ExpenseError):
                 messagebox.showerror("Lỗi dữ liệu", str(exc), parent=self)
             else:
-                messagebox.showerror("Lỗi hệ thống", f"Đã xảy ra lỗi: {exc}", parent=self)
+                messagebox.showerror("Lỗi hệ thống", "Vui lòng thử lại.", parent=self)
 
         run_async(self, task, on_success, on_error)
 
@@ -670,29 +675,26 @@ class ExpenseView(ttk.Frame):
             return
 
         self._budget_event_title_var.set(event.title)
-        actual = total_event_actual if total_event_actual is not None else Decimal("0.00")
-        self._actual_val_var.set(format_currency(actual))
-
-        # Kiểm tra ngân sách: "Nếu ngân sách không được thiết lập, hiển thị 'Chưa thiết lập', không coi mặc định là 0"
-        if event.budget is None or event.budget <= Decimal("0.00"):
-            self._budget_val_var.set("Chưa thiết lập")
-            self._diff_val_var.set("Chưa thiết lập ngân sách")
-            self._diff_status_var.set("Sự kiện chưa cài đặt hạn mức ngân sách")
+        self._budget_val_var.set(format_currency(event.budget))
+        if total_event_actual is None:
+            self._actual_val_var.set("-")
+            self._diff_val_var.set("-")
+            self._diff_status_var.set("")
             self._diff_val_label.configure(foreground=COLOR_TEXT_MUTED)
             self._diff_status_label.configure(foreground=COLOR_TEXT_MUTED)
+            return
+        self._actual_val_var.set(format_currency(total_event_actual))
+        diff = event.budget - total_event_actual
+        if diff < Decimal("0.00"):
+            self._diff_val_var.set(f"-{abs(diff):,.2f} VNĐ")
+            self._diff_status_var.set(f"Cảnh báo: Đã vượt ngân sách {abs(diff):,.2f} VNĐ!")
+            self._diff_val_label.configure(foreground=COLOR_DANGER)
+            self._diff_status_label.configure(foreground=COLOR_DANGER)
         else:
-            self._budget_val_var.set(format_currency(event.budget))
-            diff = event.budget - actual
-            if diff < Decimal("0.00"):
-                self._diff_val_var.set(f"-{abs(diff):,.2f} VNĐ")
-                self._diff_status_var.set(f"Cảnh báo: Đã vượt ngân sách {abs(diff):,.2f} VNĐ!")
-                self._diff_val_label.configure(foreground=COLOR_DANGER)
-                self._diff_status_label.configure(foreground=COLOR_DANGER)
-            else:
-                self._diff_val_var.set(f"+{diff:,.2f} VNĐ")
-                self._diff_status_var.set(f"Trong hạn mức (Còn dư {diff:,.2f} VNĐ)")
-                self._diff_val_label.configure(foreground=COLOR_SUCCESS)
-                self._diff_status_label.configure(foreground=COLOR_SUCCESS)
+            self._diff_val_var.set(f"+{diff:,.2f} VNĐ")
+            self._diff_status_var.set(f"Trong hạn mức (Còn dư {diff:,.2f} VNĐ)")
+            self._diff_val_label.configure(foreground=COLOR_SUCCESS)
+            self._diff_status_label.configure(foreground=COLOR_SUCCESS)
 
     def _render_expenses(self, expenses: list[Expense]) -> None:
         for item in self._exp_tree.get_children():
@@ -730,6 +732,7 @@ class ExpenseView(ttk.Frame):
             )
 
     def _set_expenses_busy(self, busy: bool) -> None:
+        busy = busy or self._expense_write_pending
         state = "disabled" if busy else "normal"
         self._btn_add_expense.configure(state=state)
         if busy:
@@ -751,7 +754,11 @@ class ExpenseView(ttk.Frame):
         self._update_expense_action_buttons()
 
     def _update_expense_action_buttons(self) -> None:
-        has_sel = self._selected_expense is not None and not self._is_loading_expenses
+        has_sel = (
+            self._selected_expense is not None
+            and not self._is_loading_expenses
+            and not self._expense_write_pending
+        )
         state = "normal" if has_sel else "disabled"
         self._btn_view_exp.configure(state=state)
         self._btn_edit_exp.configure(state=state)
@@ -838,7 +845,10 @@ class ExpenseView(ttk.Frame):
         self._load_expenses()
 
     def _on_delete_expense(self) -> None:
-        if self._selected_expense is None or self._expense_service is None:
+        if (
+            self._selected_expense is None or self._expense_service is None
+            or self._expense_write_pending
+        ):
             return
 
         exp = self._selected_expense
@@ -852,6 +862,7 @@ class ExpenseView(ttk.Frame):
         if not confirm:
             return
 
+        self._expense_write_pending = True
         self._set_expenses_busy(True)
         exp_id = exp.expense_id
 
@@ -860,19 +871,22 @@ class ExpenseView(ttk.Frame):
             self._expense_service.delete_expense(exp_id)
 
         def on_success(_: None) -> None:
-            self._set_expenses_busy(False)
+            self._expense_write_pending = False
             messagebox.showinfo("Thành công", "Đã xóa khoản chi thành công.", parent=self)
             self._load_expenses()
 
         def on_error(exc: Exception) -> None:
-            self._set_expenses_busy(False)
+            self._expense_write_pending = False
+            self._set_expenses_busy(self._is_loading_expenses)
             self._update_expense_action_buttons()
             if isinstance(exc, (ExpenseNotFoundError, ExpenseValidationError)):
                 messagebox.showerror("Lỗi dữ liệu", str(exc), parent=self)
             elif isinstance(exc, DatabaseError):
-                messagebox.showerror("Lỗi cơ sở dữ liệu", f"Không thể xóa khoản chi:\n{exc}", parent=self)
+                messagebox.showerror(
+                    "Lỗi cơ sở dữ liệu", "Không thể xóa khoản chi.", parent=self,
+                )
             else:
-                messagebox.showerror("Lỗi hệ thống", f"Đã xảy ra lỗi: {exc}", parent=self)
+                messagebox.showerror("Lỗi hệ thống", "Vui lòng thử lại.", parent=self)
 
         run_async(self, task, on_success, on_error)
 
@@ -881,9 +895,11 @@ class ExpenseView(ttk.Frame):
     # =========================================================================
 
     def _load_categories(self) -> None:
-        if self._category_service is None or self._is_loading_categories:
+        if self._category_service is None:
             return
 
+        self._category_load_id += 1
+        load_id = self._category_load_id
         self._is_loading_categories = True
         self._cat_count_var.set("Đang tải dữ liệu...")
         self._set_categories_busy(True)
@@ -900,11 +916,15 @@ class ExpenseView(ttk.Frame):
             return self._category_service.list_categories(is_active=is_active)
 
         def on_success(categories: list[ExpenseCategory]) -> None:
+            if load_id != self._category_load_id:
+                return
             self._is_loading_categories = False
             self._set_categories_busy(False)
             self._render_categories(categories)
 
         def on_error(exc: Exception) -> None:
+            if load_id != self._category_load_id:
+                return
             self._is_loading_categories = False
             self._set_categories_busy(False)
             self._render_categories([])
@@ -912,13 +932,13 @@ class ExpenseView(ttk.Frame):
             if isinstance(exc, DatabaseError):
                 messagebox.showerror(
                     "Lỗi cơ sở dữ liệu",
-                    f"Không thể tải danh sách danh mục:\n{exc}",
+                    "Không thể tải danh sách danh mục. Vui lòng thử lại.",
                     parent=self,
                 )
             elif isinstance(exc, ExpenseError):
                 messagebox.showerror("Lỗi dữ liệu", str(exc), parent=self)
             else:
-                messagebox.showerror("Lỗi hệ thống", f"Đã xảy ra lỗi: {exc}", parent=self)
+                messagebox.showerror("Lỗi hệ thống", "Vui lòng thử lại.", parent=self)
 
         run_async(self, task, on_success, on_error)
 
@@ -953,6 +973,7 @@ class ExpenseView(ttk.Frame):
             )
 
     def _set_categories_busy(self, busy: bool) -> None:
+        busy = busy or self._category_write_pending
         state = "disabled" if busy else "normal"
         self._btn_add_category.configure(state=state)
         if busy:
@@ -975,7 +996,11 @@ class ExpenseView(ttk.Frame):
         self._update_category_action_buttons()
 
     def _update_category_action_buttons(self) -> None:
-        has_sel = self._selected_category is not None and not self._is_loading_categories
+        has_sel = (
+            self._selected_category is not None
+            and not self._is_loading_categories
+            and not self._category_write_pending
+        )
         state = "normal" if has_sel else "disabled"
         self._btn_view_cat.configure(state=state)
         self._btn_edit_cat.configure(state=state)
@@ -1030,7 +1055,10 @@ class ExpenseView(ttk.Frame):
         self._load_expenses()
 
     def _on_toggle_category_status(self) -> None:
-        if self._selected_category is None or self._category_service is None:
+        if (
+            self._selected_category is None or self._category_service is None
+            or self._category_write_pending
+        ):
             return
 
         cat = self._selected_category
@@ -1041,7 +1069,7 @@ class ExpenseView(ttk.Frame):
             f"Xác nhận {action_name}",
             f"Bạn có chắc chắn muốn {action_name} danh mục '{cat.name}'?\n\n"
             + (
-                "Sau khi ngừng hoạt động, danh mục này sẽ không thể gán cho khoản chi mới hoặc sửa đổi."
+                "Khoản chi cũ vẫn giữ danh mục này. Bạn không thể gán thêm khoản chi vào danh mục."
                 if not new_active
                 else "Danh mục sẽ sẵn sàng để gán cho các khoản chi mới."
             ),
@@ -1050,6 +1078,7 @@ class ExpenseView(ttk.Frame):
         if not confirm:
             return
 
+        self._category_write_pending = True
         self._set_categories_busy(True)
         cat_id = cat.category_id
         data = ExpenseCategoryInput(name=cat.name, description=cat.description, is_active=new_active)
@@ -1059,25 +1088,31 @@ class ExpenseView(ttk.Frame):
             return self._category_service.update_category(cat_id, data)
 
         def on_success(_: ExpenseCategory) -> None:
-            self._set_categories_busy(False)
+            self._category_write_pending = False
             messagebox.showinfo("Thành công", f"Đã {action_name} danh mục thành công.", parent=self)
             self._load_categories()
             self._load_expenses()
 
         def on_error(exc: Exception) -> None:
-            self._set_categories_busy(False)
+            self._category_write_pending = False
+            self._set_categories_busy(self._is_loading_categories)
             self._update_category_action_buttons()
             if isinstance(exc, ExpenseError):
                 messagebox.showerror("Lỗi dữ liệu", str(exc), parent=self)
             elif isinstance(exc, DatabaseError):
-                messagebox.showerror("Lỗi cơ sở dữ liệu", f"Không thể cập nhật danh mục:\n{exc}", parent=self)
+                messagebox.showerror(
+                    "Lỗi cơ sở dữ liệu", "Không thể cập nhật danh mục.", parent=self,
+                )
             else:
-                messagebox.showerror("Lỗi hệ thống", f"Đã xảy ra lỗi: {exc}", parent=self)
+                messagebox.showerror("Lỗi hệ thống", "Vui lòng thử lại.", parent=self)
 
         run_async(self, task, on_success, on_error)
 
     def _on_delete_category(self) -> None:
-        if self._selected_category is None or self._category_service is None:
+        if (
+            self._selected_category is None or self._category_service is None
+            or self._category_write_pending
+        ):
             return
 
         cat = self._selected_category
@@ -1091,6 +1126,7 @@ class ExpenseView(ttk.Frame):
         if not confirm:
             return
 
+        self._category_write_pending = True
         self._set_categories_busy(True)
         cat_id = cat.category_id
 
@@ -1099,13 +1135,14 @@ class ExpenseView(ttk.Frame):
             self._category_service.delete_category(cat_id)
 
         def on_success(_: None) -> None:
-            self._set_categories_busy(False)
+            self._category_write_pending = False
             messagebox.showinfo("Thành công", "Đã xóa danh mục chi phí thành công.", parent=self)
             self._load_categories()
             self._load_expenses()
 
         def on_error(exc: Exception) -> None:
-            self._set_categories_busy(False)
+            self._category_write_pending = False
+            self._set_categories_busy(self._is_loading_categories)
             self._update_category_action_buttons()
             if isinstance(exc, ExpenseCategoryInUseError):
                 messagebox.showerror(
@@ -1118,8 +1155,10 @@ class ExpenseView(ttk.Frame):
             elif isinstance(exc, (ExpenseCategoryNotFoundError, ExpenseValidationError)):
                 messagebox.showerror("Lỗi dữ liệu", str(exc), parent=self)
             elif isinstance(exc, DatabaseError):
-                messagebox.showerror("Lỗi cơ sở dữ liệu", f"Không thể xóa danh mục:\n{exc}", parent=self)
+                messagebox.showerror(
+                    "Lỗi cơ sở dữ liệu", "Không thể xóa danh mục.", parent=self,
+                )
             else:
-                messagebox.showerror("Lỗi hệ thống", f"Đã xảy ra lỗi: {exc}", parent=self)
+                messagebox.showerror("Lỗi hệ thống", "Vui lòng thử lại.", parent=self)
 
         run_async(self, task, on_success, on_error)

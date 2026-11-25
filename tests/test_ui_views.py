@@ -1821,11 +1821,11 @@ class ExpenseViewTests(unittest.TestCase):
         self.assertIn("-5,000,000.00", self.view._diff_val_var.get())
         self.assertIn("Cảnh báo", self.view._diff_status_var.get())
 
-    def test_budget_summary_unset_budget(self) -> None:
-        # Event 2: budget 0.00 -> Chưa thiết lập
+    def test_budget_summary_zero_budget(self) -> None:
         self.view._update_budget_summary(selected_event_id=2, total_event_actual=Decimal("1000000.00"))
-        self.assertEqual(self.view._budget_val_var.get(), "Chưa thiết lập")
-        self.assertIn("Chưa thiết lập", self.view._diff_val_var.get())
+        self.assertEqual(self.view._budget_val_var.get(), "0.00 VNĐ")
+        self.assertEqual(self.view._diff_val_var.get(), "-1,000,000.00 VNĐ")
+        self.assertIn("Cảnh báo", self.view._diff_status_var.get())
 
     def test_refresh_resets_expense_filters(self) -> None:
         self.view._exp_event_filter_var.set("[1] Hội thảo Khởi nghiệp")
