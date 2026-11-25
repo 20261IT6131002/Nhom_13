@@ -8,6 +8,10 @@ from typing import Final
 
 from event_manager.attendee_service import AttendeeService
 from event_manager.event_service import EventService
+from event_manager.expense_service import (
+    ExpenseCategoryService,
+    ExpenseService,
+)
 from event_manager.registration_service import RegistrationService
 from event_manager.ui.theme import (
     COLOR_APP_BG,
@@ -22,6 +26,7 @@ from event_manager.ui.theme import (
 )
 from event_manager.ui.views.attendee_view import AttendeeView
 from event_manager.ui.views.event_view import EventView
+from event_manager.ui.views.expense_view import ExpenseView
 from event_manager.ui.views.registration_view import RegistrationView
 from event_manager.ui.views.venue_view import VenueView
 from event_manager.venue_service import VenueService
@@ -33,7 +38,7 @@ NAVIGATION_ITEMS: Final[tuple[tuple[str, str], ...]] = (
     ("venues", "Địa điểm"),
     ("attendees", "Người tham dự"),
     ("registrations", "Đăng ký / Check-in"),
-    ("expenses", "Chi phí"),
+    ("expenses", "Quản lý chi phí"),
     ("sponsors", "Tài trợ"),
     ("email", "Email"),
     ("reports", "Thống kê/Báo cáo"),
@@ -59,6 +64,8 @@ class MainWindow(ttk.Frame):
         event_service: EventService | None = None,
         attendee_service: AttendeeService | None = None,
         registration_service: RegistrationService | None = None,
+        expense_service: ExpenseService | None = None,
+        expense_category_service: ExpenseCategoryService | None = None,
         service_error: str | None = None,
     ) -> None:
         super().__init__(master, style="App.TFrame")
@@ -66,6 +73,8 @@ class MainWindow(ttk.Frame):
         self._event_service = event_service
         self._attendee_service = attendee_service
         self._registration_service = registration_service
+        self._expense_service = expense_service
+        self._expense_category_service = expense_category_service
         self._service_error = service_error
 
         self._navigation_buttons: dict[str, ttk.Button] = {}
@@ -85,6 +94,8 @@ class MainWindow(ttk.Frame):
             initial_page = "attendees"
         elif self._registration_service is not None:
             initial_page = "registrations"
+        elif self._expense_service is not None or self._expense_category_service is not None:
+            initial_page = "expenses"
         else:
             initial_page = "overview"
         self.show_page(initial_page)
@@ -173,6 +184,8 @@ class MainWindow(ttk.Frame):
             or self._event_service is not None
             or self._attendee_service is not None
             or self._registration_service is not None
+            or self._expense_service is not None
+            or self._expense_category_service is not None
         ):
             status_text = "Sẵn sàng · Đã kết nối cơ sở dữ liệu MySQL"
         else:
@@ -209,8 +222,20 @@ class MainWindow(ttk.Frame):
             self._render_attendees_page()
         elif page_key == "registrations":
             self._render_registrations_page()
+        elif page_key == "expenses":
+            self._render_expenses_page()
         else:
             self._render_placeholder_page(page_key)
+
+    def _render_expenses_page(self) -> None:
+        """Hiển thị màn hình Quản lý chi phí kết nối với backend."""
+        expense_view = ExpenseView(
+            self._content_panel,
+            expense_service=self._expense_service,
+            expense_category_service=self._expense_category_service,
+            event_service=self._event_service,
+        )
+        expense_view.pack(fill=tk.BOTH, expand=True)
 
     def _render_registrations_page(self) -> None:
         """Hiển thị màn hình Quản lý đăng ký tham dự và check-in."""

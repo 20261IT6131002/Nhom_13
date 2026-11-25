@@ -8,6 +8,10 @@ from event_manager.attendee_service import AttendeeService
 from event_manager.config import ConfigurationError, load_database_config
 from event_manager.database import DatabaseClient
 from event_manager.event_service import EventService
+from event_manager.expense_service import (
+    ExpenseCategoryService,
+    ExpenseService,
+)
 from event_manager.registration_service import RegistrationService
 from event_manager.ui.main_window import MainWindow
 from event_manager.venue_service import VenueService
@@ -27,6 +31,8 @@ def main() -> int:
     event_service: EventService | None = None
     attendee_service: AttendeeService | None = None
     registration_service: RegistrationService | None = None
+    expense_service: ExpenseService | None = None
+    expense_category_service: ExpenseCategoryService | None = None
     service_error: str | None = None
 
     try:
@@ -36,6 +42,8 @@ def main() -> int:
         event_service = EventService(client)
         attendee_service = AttendeeService(client)
         registration_service = RegistrationService(client)
+        expense_category_service = ExpenseCategoryService(client)
+        expense_service = ExpenseService(client)
     except ConfigurationError as exc:
         service_error = str(exc)
     except Exception as exc:
@@ -47,6 +55,8 @@ def main() -> int:
         event_service=event_service,
         attendee_service=attendee_service,
         registration_service=registration_service,
+        expense_service=expense_service,
+        expense_category_service=expense_category_service,
         service_error=service_error,
     )
     main_window.pack(fill=tk.BOTH, expand=True)

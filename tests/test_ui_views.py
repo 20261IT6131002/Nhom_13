@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 import tkinter as tk
 from tkinter import ttk
@@ -11,6 +11,12 @@ from unittest.mock import MagicMock, patch
 
 from event_manager.attendee import Attendee, AttendeeInput
 from event_manager.event import Event, EventInput
+from event_manager.expense import (
+    Expense,
+    ExpenseCategory,
+    ExpenseCategoryInput,
+    ExpenseInput,
+)
 from event_manager.registration import Registration
 from event_manager.ui.main_window import NAVIGATION_ITEMS, MainWindow
 from event_manager.ui.theme import setup_theme
@@ -28,6 +34,18 @@ from event_manager.ui.views.event_view import (
     EventView,
     FILTER_ALL as EVENT_FILTER_ALL,
     FILTER_CANCELLED as EVENT_FILTER_CANCELLED,
+)
+from event_manager.ui.views.expense_dialog import (
+    ExpenseCategoryDetailDialog,
+    ExpenseCategoryDialog,
+    ExpenseDetailDialog,
+    ExpenseDialog,
+    format_currency,
+)
+from event_manager.ui.views.expense_view import (
+    FILTER_ALL_CATEGORIES,
+    FILTER_ALL_EVENTS as EXPENSE_FILTER_ALL_EVENTS,
+    ExpenseView,
 )
 from event_manager.ui.views.registration_dialog import (
     RegistrationDetailDialog,
@@ -365,10 +383,38 @@ class MainWindowTests(unittest.TestCase):
         keys = [item[0] for item in NAVIGATION_ITEMS]
         self.assertIn("registrations", keys)
 
+    def test_expenses_item_present_in_navigation(self) -> None:
+        keys = [item[0] for item in NAVIGATION_ITEMS]
+        self.assertIn("expenses", keys)
+
+    def test_main_window_renders_expense_view(self) -> None:
+        mock_exp_service = MagicMock()
+        mock_cat_service = MagicMock()
+        with (
+            patch.object(ExpenseView, "refresh"),
+            patch.object(RegistrationView, "refresh"),
+            patch.object(EventView, "refresh"),
+            patch.object(VenueView, "refresh"),
+            patch.object(AttendeeView, "refresh"),
+        ):
+            window = MainWindow(
+                self.root,
+                expense_service=mock_exp_service,
+                expense_category_service=mock_cat_service,
+            )
+            try:
+                window.show_page("expenses")
+                children = window._content_panel.winfo_children()
+                self.assertEqual(len(children), 1)
+                self.assertIsInstance(children[0], ExpenseView)
+            finally:
+                window.destroy()
+
     def test_main_window_renders_registration_view(self) -> None:
         mock_reg_service = MagicMock()
         with (
             patch.object(RegistrationView, "refresh"),
+            patch.object(ExpenseView, "refresh"),
             patch.object(EventView, "refresh"),
             patch.object(VenueView, "refresh"),
             patch.object(AttendeeView, "refresh"),
@@ -1302,3 +1348,490 @@ class RegistrationViewTests(unittest.TestCase):
             self.view._on_refresh()
             self.assertEqual(self.view._status_filter_var.get(), REGISTRATION_FILTER_ALL)
             mock_refresh.assert_called_once()
+
+
+class ExpenseCategoryDialogValidationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = get_tk_root()
+        self.mock_service = MagicMock()
+        self.dialog = ExpenseCategoryDialog(self.root, service=self.mock_service)
+
+    def tearDown(self) -> None:
+        self.dialog.destroy()
+
+    def test_rejects_empty_name(self) -> None:
+        self.dialog._name_var.set("   ")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("tên danh mục", self.dialog._error_var.get().lower())
+
+    def test_rejects_name_exceeding_100_chars(self) -> None:
+        self.dialog._name_var.set("X" * 101)
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("100 ký tự", self.dialog._error_var.get())
+
+    def test_rejects_description_exceeding_500_chars(self) -> None:
+        self.dialog._name_var.set("Hội trường")
+        self.dialog._desc_text.delete("1.0", tk.END)
+        self.dialog._desc_text.insert("1.0", "M" * 501)
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("500 ký tự", self.dialog._error_var.get())
+
+    def test_accepts_valid_inputs(self) -> None:
+        self.dialog._name_var.set("  Truyền thông & Quảng bá  ")
+        self.dialog._desc_text.delete("1.0", tk.END)
+        self.dialog._desc_text.insert("1.0", "Chi phí chạy ads và in ấn banner")
+        self.dialog._is_active_var.set(True)
+        result = self.dialog._validate_client()
+        self.assertIsNotNone(result)
+        assert result is not None
+        self.assertEqual(result.name, "Truyền thông & Quảng bá")
+        self.assertEqual(result.description, "Chi phí chạy ads và in ấn banner")
+        self.assertTrue(result.is_active)
+
+
+class ExpenseCategoryDetailDialogTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = get_tk_root()
+        self.sample_category = ExpenseCategory(
+            category_id=7,
+            name="Ăn uống tiệc trà",
+            description="Teabreak giữa giờ cho đại biểu",
+            is_active=True,
+            created_at=datetime(2026, 11, 20, 10, 0),
+            updated_at=datetime(2026, 11, 20, 10, 0),
+        )
+
+    def test_dialog_displays_info(self) -> None:
+        dlg = ExpenseCategoryDetailDialog(
+            self.root,
+            category=self.sample_category,
+            on_edit_request=MagicMock(),
+        )
+        try:
+            self.assertEqual(dlg.title(), "Chi tiết danh mục chi phí")
+        finally:
+            dlg.destroy()
+
+
+class ExpenseDialogValidationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = get_tk_root()
+        self.mock_exp_service = MagicMock()
+        self.mock_cat_service = MagicMock()
+
+        self.sample_event = Event(
+            event_id=1,
+            venue_id=10,
+            title="Tech Summit 2026",
+            description=None,
+            start_at=datetime(2026, 12, 1, 9, 0),
+            end_at=datetime(2026, 12, 1, 17, 0),
+            capacity_limit=200,
+            budget=Decimal("50000000.00"),
+            status="scheduled",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+        self.sample_cat_active = ExpenseCategory(
+            category_id=1,
+            name="Âm thanh ánh sáng",
+            description=None,
+            is_active=True,
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+        self.sample_cat_inactive = ExpenseCategory(
+            category_id=2,
+            name="Thuê máy chiếu cũ",
+            description=None,
+            is_active=False,
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+        self.dialog = ExpenseDialog(
+            self.root,
+            expense_service=self.mock_exp_service,
+            category_service=self.mock_cat_service,
+            events=[self.sample_event],
+            categories=[self.sample_cat_active, self.sample_cat_inactive],
+        )
+
+    def tearDown(self) -> None:
+        self.dialog.destroy()
+
+    def test_rejects_unselected_event(self) -> None:
+        self.dialog._event_combo.set("")
+        self.dialog._category_combo.set("[1] Âm thanh ánh sáng")
+        self.dialog._desc_var.set("Thuê micro")
+        self.dialog._amount_var.set("500000")
+        self.dialog._date_var.set("2026-12-01")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("sự kiện", self.dialog._error_var.get().lower())
+
+    def test_rejects_unselected_category(self) -> None:
+        self.dialog._event_combo.set("[1] Tech Summit 2026")
+        self.dialog._category_combo.set("")
+        self.dialog._desc_var.set("Thuê micro")
+        self.dialog._amount_var.set("500000")
+        self.dialog._date_var.set("2026-12-01")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("danh mục", self.dialog._error_var.get().lower())
+
+    def test_rejects_empty_description(self) -> None:
+        self.dialog._event_combo.set("[1] Tech Summit 2026")
+        self.dialog._category_combo.set("[1] Âm thanh ánh sáng")
+        self.dialog._desc_var.set("   ")
+        self.dialog._amount_var.set("500000")
+        self.dialog._date_var.set("2026-12-01")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("nội dung chi", self.dialog._error_var.get().lower())
+
+    def test_rejects_description_exceeding_255_chars(self) -> None:
+        self.dialog._event_combo.set("[1] Tech Summit 2026")
+        self.dialog._category_combo.set("[1] Âm thanh ánh sáng")
+        self.dialog._desc_var.set("X" * 256)
+        self.dialog._amount_var.set("500000")
+        self.dialog._date_var.set("2026-12-01")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("255 ký tự", self.dialog._error_var.get())
+
+    def test_rejects_invalid_amount_values(self) -> None:
+        self.dialog._event_combo.set("[1] Tech Summit 2026")
+        self.dialog._category_combo.set("[1] Âm thanh ánh sáng")
+        self.dialog._desc_var.set("Chi phí hợp lệ")
+        self.dialog._date_var.set("2026-12-01")
+
+        for invalid_val in ("abc", "0", "-500", "100.123"):
+            self.dialog._amount_var.set(invalid_val)
+            result = self.dialog._validate_client()
+            self.assertIsNone(result, f"Giá trị {invalid_val} phải bị từ chối")
+            self.assertIn("số tiền", self.dialog._error_var.get().lower())
+
+    def test_rejects_invalid_date(self) -> None:
+        self.dialog._event_combo.set("[1] Tech Summit 2026")
+        self.dialog._category_combo.set("[1] Âm thanh ánh sáng")
+        self.dialog._desc_var.set("Chi phí hợp lệ")
+        self.dialog._amount_var.set("500000")
+
+        self.dialog._date_var.set("không-phải-ngày")
+        result = self.dialog._validate_client()
+        self.assertIsNone(result)
+        self.assertIn("ngày chi", self.dialog._error_var.get().lower())
+
+    def test_accepts_valid_inputs(self) -> None:
+        self.dialog._event_combo.set("[1] Tech Summit 2026")
+        self.dialog._category_combo.set("[1] Âm thanh ánh sáng")
+        self.dialog._desc_var.set("Thuê loa hội trường")
+        self.dialog._amount_var.set("  2,500,000.50  ")
+        self.dialog._date_var.set("2026-12-01")
+        self.dialog._payee_var.set("Công ty Âm Thanh Pro")
+        self.dialog._notes_text.delete("1.0", tk.END)
+        self.dialog._notes_text.insert("1.0", "Hợp đồng số 12/2026")
+
+        result = self.dialog._validate_client()
+        self.assertIsNotNone(result)
+        assert result is not None
+        self.assertEqual(result.event_id, 1)
+        self.assertEqual(result.category_id, 1)
+        self.assertEqual(result.description, "Thuê loa hội trường")
+        self.assertEqual(result.amount, Decimal("2500000.50"))
+        self.assertEqual(result.expense_date, date(2026, 12, 1))
+        self.assertEqual(result.payee, "Công ty Âm Thanh Pro")
+        self.assertEqual(result.notes, "Hợp đồng số 12/2026")
+
+    def test_editing_allows_keeping_inactive_category(self) -> None:
+        sample_expense = Expense(
+            expense_id=99,
+            event_id=1,
+            category_id=2,  # Danh mục inactive
+            description="Chi phí cũ",
+            amount=Decimal("1000000.00"),
+            expense_date=date(2026, 11, 15),
+            payee="NCC Cũ",
+            notes=None,
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+        edit_dlg = ExpenseDialog(
+            self.root,
+            expense_service=self.mock_exp_service,
+            category_service=self.mock_cat_service,
+            events=[self.sample_event],
+            categories=[self.sample_cat_active, self.sample_cat_inactive],
+            expense=sample_expense,
+        )
+        try:
+            # Kiểm tra danh mục inactive vẫn được chọn và cho phép lưu khi giữ nguyên
+            result = edit_dlg._validate_client()
+            self.assertIsNotNone(result)
+            assert result is not None
+            self.assertEqual(result.category_id, 2)
+        finally:
+            edit_dlg.destroy()
+
+
+class ExpenseDetailDialogTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = get_tk_root()
+        self.sample_event = Event(
+            event_id=1,
+            venue_id=10,
+            title="Tech Summit 2026",
+            description=None,
+            start_at=datetime(2026, 12, 1, 9, 0),
+            end_at=datetime(2026, 12, 1, 17, 0),
+            capacity_limit=200,
+            budget=Decimal("50000000.00"),
+            status="scheduled",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+        self.sample_cat = ExpenseCategory(
+            category_id=1,
+            name="Thiết bị",
+            description=None,
+            is_active=True,
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+        self.sample_expense = Expense(
+            expense_id=15,
+            event_id=1,
+            category_id=1,
+            description="Thuê máy quay 4K",
+            amount=Decimal("3500000.00"),
+            expense_date=date(2026, 12, 1),
+            payee="Studio ABC",
+            notes="Đặt cọc 50%",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+
+    def test_dialog_displays_info(self) -> None:
+        dlg = ExpenseDetailDialog(
+            self.root,
+            expense=self.sample_expense,
+            event=self.sample_event,
+            category=self.sample_cat,
+        )
+        try:
+            self.assertEqual(dlg.title(), "Chi tiết khoản chi")
+        finally:
+            dlg.destroy()
+
+
+class ExpenseViewTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = get_tk_root()
+        self.mock_exp_service = MagicMock()
+        self.mock_cat_service = MagicMock()
+        self.mock_event_service = MagicMock()
+
+        self.sample_events = [
+            Event(
+                event_id=1,
+                venue_id=10,
+                title="Hội thảo Khởi nghiệp",
+                description=None,
+                start_at=datetime(2026, 12, 1, 9, 0),
+                end_at=datetime(2026, 12, 1, 17, 0),
+                capacity_limit=100,
+                budget=Decimal("20000000.00"),
+                status="scheduled",
+                created_at=datetime.now(),
+                updated_at=datetime.now(),
+            ),
+            Event(
+                event_id=2,
+                venue_id=11,
+                title="Sự kiện không ngân sách",
+                description=None,
+                start_at=datetime(2026, 12, 5, 9, 0),
+                end_at=datetime(2026, 12, 5, 17, 0),
+                capacity_limit=50,
+                budget=Decimal("0.00"),
+                status="draft",
+                created_at=datetime.now(),
+                updated_at=datetime.now(),
+            ),
+        ]
+        self.sample_categories = [
+            ExpenseCategory(
+                category_id=1,
+                name="Thuê địa điểm",
+                description="Chi phí thuê phòng hội trường",
+                is_active=True,
+                created_at=datetime.now(),
+                updated_at=datetime.now(),
+            ),
+            ExpenseCategory(
+                category_id=2,
+                name="Ăn uống",
+                description=None,
+                is_active=False,
+                created_at=datetime.now(),
+                updated_at=datetime.now(),
+            ),
+        ]
+        self.sample_expenses = [
+            Expense(
+                expense_id=1,
+                event_id=1,
+                category_id=1,
+                description="Tiền thuê hội trường A",
+                amount=Decimal("15000000.00"),
+                expense_date=date(2026, 12, 1),
+                payee="Trung tâm Hội nghị",
+                notes=None,
+                created_at=datetime.now(),
+                updated_at=datetime.now(),
+            ),
+            Expense(
+                expense_id=2,
+                event_id=1,
+                category_id=2,
+                description="Ăn nhẹ",
+                amount=Decimal("2000000.00"),
+                expense_date=date(2026, 12, 1),
+                payee=None,
+                notes=None,
+                created_at=datetime.now(),
+                updated_at=datetime.now(),
+            ),
+        ]
+
+        with patch.object(ExpenseView, "refresh"):
+            self.view = ExpenseView(
+                self.root,
+                expense_service=self.mock_exp_service,
+                expense_category_service=self.mock_cat_service,
+                event_service=self.mock_event_service,
+            )
+            self.view._events_by_id = {e.event_id: e for e in self.sample_events}
+            self.view._categories_by_id = {c.category_id: c for c in self.sample_categories}
+
+    def tearDown(self) -> None:
+        self.view.destroy()
+
+    def test_switch_notebook_tabs(self) -> None:
+        # Ban đầu ở tab Khoản chi (index 0)
+        self.assertEqual(self.view._notebook.index("current"), 0)
+        # Chuyển sang tab Danh mục chi phí (index 1)
+        self.view._notebook.select(1)
+        self.assertEqual(self.view._notebook.index("current"), 1)
+
+    def test_render_expenses_populates_treeview(self) -> None:
+        self.view._is_loading_expenses = False
+        self.view._render_expenses(self.sample_expenses)
+        children = self.view._exp_tree.get_children()
+        self.assertEqual(len(children), 2)
+        self.assertIn("2 khoản chi", self.view._exp_count_var.get())
+
+        row1 = self.view._exp_tree.item(children[0])
+        self.assertEqual(row1["values"][1], "Hội thảo Khởi nghiệp")
+        self.assertEqual(row1["values"][2], "Thuê địa điểm")
+        self.assertEqual(row1["values"][3], "Tiền thuê hội trường A")
+        self.assertIn("15,000,000.00", str(row1["values"][4]))
+
+    def test_render_empty_expenses(self) -> None:
+        self.view._is_loading_expenses = False
+        self.view._render_expenses([])
+        children = self.view._exp_tree.get_children()
+        self.assertEqual(len(children), 0)
+        self.assertIn("0 khoản chi", self.view._exp_count_var.get())
+
+    def test_render_categories_populates_treeview(self) -> None:
+        self.view._is_loading_categories = False
+        self.view._render_categories(self.sample_categories)
+        children = self.view._cat_tree.get_children()
+        self.assertEqual(len(children), 2)
+        self.assertIn("2 danh mục", self.view._cat_count_var.get())
+
+        row1 = self.view._cat_tree.item(children[0])
+        self.assertEqual(row1["values"][1], "Thuê địa điểm")
+        self.assertEqual(row1["values"][3], "Đang hoạt động")
+
+        row2 = self.view._cat_tree.item(children[1])
+        self.assertEqual(row2["values"][1], "Ăn uống")
+        self.assertEqual(row2["values"][3], "Đã ngừng hoạt động")
+
+    def test_selection_updates_expense_buttons(self) -> None:
+        self.view._is_loading_expenses = False
+        self.view._render_expenses(self.sample_expenses)
+
+        # Chưa chọn
+        self.assertEqual(str(self.view._btn_view_exp["state"]), "disabled")
+        self.assertEqual(str(self.view._btn_edit_exp["state"]), "disabled")
+        self.assertEqual(str(self.view._btn_delete_exp["state"]), "disabled")
+
+        # Chọn dòng 1
+        self.view._exp_tree.selection_set("1")
+        self.view._on_expense_select(MagicMock())
+        self.assertEqual(str(self.view._btn_view_exp["state"]), "normal")
+        self.assertEqual(str(self.view._btn_edit_exp["state"]), "normal")
+        self.assertEqual(str(self.view._btn_delete_exp["state"]), "normal")
+
+    def test_selection_updates_category_buttons(self) -> None:
+        self.view._is_loading_categories = False
+        self.view._render_categories(self.sample_categories)
+
+        # Chưa chọn
+        self.assertEqual(str(self.view._btn_view_cat["state"]), "disabled")
+        self.assertEqual(str(self.view._btn_edit_cat["state"]), "disabled")
+        self.assertEqual(str(self.view._btn_toggle_cat["state"]), "disabled")
+        self.assertEqual(str(self.view._btn_delete_cat["state"]), "disabled")
+
+        # Chọn dòng 1 (active) -> nút toggle là "Ngừng hoạt động"
+        self.view._cat_tree.selection_set("1")
+        self.view._on_category_select(MagicMock())
+        self.assertEqual(str(self.view._btn_view_cat["state"]), "normal")
+        self.assertEqual(self.view._btn_toggle_cat["text"], "Ngừng hoạt động")
+
+        # Chọn dòng 2 (inactive) -> nút toggle là "Kích hoạt lại"
+        self.view._cat_tree.selection_set("2")
+        self.view._on_category_select(MagicMock())
+        self.assertEqual(str(self.view._btn_view_cat["state"]), "normal")
+        self.assertEqual(self.view._btn_toggle_cat["text"], "Kích hoạt lại")
+
+    def test_budget_summary_unselected_event(self) -> None:
+        self.view._update_budget_summary(selected_event_id=None, total_event_actual=None)
+        self.assertIn("Vui lòng chọn sự kiện", self.view._budget_val_var.get())
+        self.assertEqual(self.view._diff_val_var.get(), "-")
+
+    def test_budget_summary_within_budget(self) -> None:
+        # Event 1: budget 20,000,000, actual 17,000,000 -> còn dư 3,000,000
+        self.view._update_budget_summary(selected_event_id=1, total_event_actual=Decimal("17000000.00"))
+        self.assertIn("20,000,000.00", self.view._budget_val_var.get())
+        self.assertIn("17,000,000.00", self.view._actual_val_var.get())
+        self.assertIn("+3,000,000.00", self.view._diff_val_var.get())
+        self.assertIn("Trong hạn mức", self.view._diff_status_var.get())
+
+    def test_budget_summary_over_budget(self) -> None:
+        # Event 1: budget 20,000,000, actual 25,000,000 -> vượt 5,000,000
+        self.view._update_budget_summary(selected_event_id=1, total_event_actual=Decimal("25000000.00"))
+        self.assertIn("20,000,000.00", self.view._budget_val_var.get())
+        self.assertIn("25,000,000.00", self.view._actual_val_var.get())
+        self.assertIn("-5,000,000.00", self.view._diff_val_var.get())
+        self.assertIn("Cảnh báo", self.view._diff_status_var.get())
+
+    def test_budget_summary_unset_budget(self) -> None:
+        # Event 2: budget 0.00 -> Chưa thiết lập
+        self.view._update_budget_summary(selected_event_id=2, total_event_actual=Decimal("1000000.00"))
+        self.assertEqual(self.view._budget_val_var.get(), "Chưa thiết lập")
+        self.assertIn("Chưa thiết lập", self.view._diff_val_var.get())
+
+    def test_refresh_resets_expense_filters(self) -> None:
+        self.view._exp_event_filter_var.set("[1] Hội thảo Khởi nghiệp")
+        self.view._exp_category_filter_var.set("[1] Thuê địa điểm")
+        with patch.object(self.view, "_load_expenses") as mock_load:
+            self.view._on_refresh_expenses()
+            self.assertEqual(self.view._exp_event_filter_var.get(), EXPENSE_FILTER_ALL_EVENTS)
+            self.assertEqual(self.view._exp_category_filter_var.get(), FILTER_ALL_CATEGORIES)
+            mock_load.assert_called_once()
