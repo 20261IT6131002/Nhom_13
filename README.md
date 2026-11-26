@@ -1,7 +1,7 @@
 # Nhom_13
 Ứng dụng Quản lý Sự kiện với Tkinter và MySQL
 
-## Trạng thái hiện tại - Phase 1I.1
+## Trạng thái hiện tại - Phase 1I.2
 
 Ứng dụng có bộ khung desktop bằng Tkinter/ttk, thanh điều hướng và lớp kết nối
 MySQL. Lệnh kiểm tra database đọc cấu hình, kết nối server và đối chiếu tên các
@@ -22,7 +22,11 @@ mục, và tính tổng thực chi. Xem [bàn giao backend Chi phí](docs/expens
 Mục Quản lý tài trợ có hai tab Nhà tài trợ và Khoản tài trợ. Khi lọc theo
 sự kiện, giao diện hiển thị tổng cam kết, thực nhận và phần chưa nhận.
 Xem [bàn giao backend Tài trợ](docs/sponsorships-backend.md).
-Backend email hỗ trợ thư mời, nhắc lịch và lịch sử SMTP cho từng người nhận.
+Mục Quản lý email cho phép soạn và xem trước thư mời hoặc nhắc lịch, chọn
+người nhận hợp lệ và gửi sau khi xác nhận. Kết quả gửi hiển thị riêng cho
+từng người. Tab Lịch sử gửi hỗ trợ lọc và xem chi tiết theo địa chỉ đã dùng
+khi gửi. Lịch sử lưu tiêu đề và kết quả gửi, không lưu nội dung thư.
+Có thể soạn thư và xem lịch sử khi chưa cấu hình SMTP.
 Xem [bàn giao backend email](docs/email-backend.md).
 
 ## Yêu cầu môi trường
@@ -58,7 +62,7 @@ python main.py
 ```
 
 Cửa sổ chính sẽ hiển thị các mục Tổng quan, Sự kiện, Địa điểm, Người tham dự,
-Chi phí, Tài trợ, Email và Thống kê/Báo cáo. Những chức năng chưa được triển khai đều
+Chi phí, Tài trợ, Quản lý email và Thống kê/Báo cáo. Những chức năng chưa triển khai đều
 được ghi rõ là **Chức năng đang phát triển**.
 
 ## Cấu hình kết nối MySQL

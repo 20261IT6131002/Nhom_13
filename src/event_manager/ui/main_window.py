@@ -7,6 +7,7 @@ from tkinter import ttk
 from typing import Final
 
 from event_manager.attendee_service import AttendeeService
+from event_manager.email_service import EmailService
 from event_manager.event_service import EventService
 from event_manager.expense_service import (
     ExpenseCategoryService,
@@ -26,6 +27,7 @@ from event_manager.ui.theme import (
     setup_theme,
 )
 from event_manager.ui.views.attendee_view import AttendeeView
+from event_manager.ui.views.email_view import EmailView
 from event_manager.ui.views.event_view import EventView
 from event_manager.ui.views.expense_view import ExpenseView
 from event_manager.ui.views.registration_view import RegistrationView
@@ -42,7 +44,7 @@ NAVIGATION_ITEMS: Final[tuple[tuple[str, str], ...]] = (
     ("registrations", "Đăng ký / Check-in"),
     ("expenses", "Quản lý chi phí"),
     ("sponsors", "Quản lý tài trợ"),
-    ("email", "Email"),
+    ("email", "Quản lý email"),
     ("reports", "Thống kê/Báo cáo"),
 )
 
@@ -72,6 +74,7 @@ class MainWindow(ttk.Frame):
         *,
         sponsor_service: SponsorService | None = None,
         sponsorship_service: SponsorshipService | None = None,
+        email_service: EmailService | None = None,
     ) -> None:
         super().__init__(master, style="App.TFrame")
         self._venue_service = venue_service
@@ -82,6 +85,7 @@ class MainWindow(ttk.Frame):
         self._expense_category_service = expense_category_service
         self._sponsor_service = sponsor_service
         self._sponsorship_service = sponsorship_service
+        self._email_service = email_service
         self._service_error = service_error
 
         self._navigation_buttons: dict[str, ttk.Button] = {}
@@ -195,6 +199,7 @@ class MainWindow(ttk.Frame):
             or self._expense_category_service is not None
             or self._sponsor_service is not None
             or self._sponsorship_service is not None
+            or self._email_service is not None
         ):
             status_text = "Sẵn sàng · Đã kết nối cơ sở dữ liệu MySQL"
         else:
@@ -235,8 +240,20 @@ class MainWindow(ttk.Frame):
             self._render_expenses_page()
         elif page_key == "sponsors":
             self._render_sponsors_page()
+        elif page_key == "email":
+            self._render_email_page()
         else:
             self._render_placeholder_page(page_key)
+
+    def _render_email_page(self) -> None:
+        view = EmailView(
+            self._content_panel,
+            email_service=self._email_service,
+            event_service=self._event_service,
+            attendee_service=self._attendee_service,
+            registration_service=self._registration_service,
+        )
+        view.pack(fill=tk.BOTH, expand=True)
 
     def _render_sponsors_page(self) -> None:
         view = SponsorshipView(

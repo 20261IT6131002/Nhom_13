@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
+from threading import Event as ThreadEvent
 from types import SimpleNamespace
 import tkinter as tk
 from tkinter import ttk
@@ -12,7 +13,16 @@ import unittest
 from unittest.mock import MagicMock, Mock, patch
 
 from event_manager.attendee import Attendee, AttendeeInput
+from event_manager.attendee_service import AttendeeService
+from event_manager.config import ConfigurationError
 from event_manager.database import DatabaseOperationError
+from event_manager.email_log import (
+    EmailContent,
+    EmailLog,
+    EmailRecipient,
+    EmailSendResult,
+)
+from event_manager.email_service import EmailService
 from event_manager.event import Event, EventInput
 from event_manager.event_service import EventService
 from event_manager.expense import (
@@ -22,6 +32,8 @@ from event_manager.expense import (
     ExpenseInput,
 )
 from event_manager.registration import Registration
+from event_manager.registration_service import RegistrationService
+from event_manager.smtp_sender import SMTPResult
 from event_manager.sponsorship import (
     Sponsor,
     SponsorInput,
@@ -41,6 +53,8 @@ from event_manager.ui.views.attendee_dialog import (
     AttendeeDialog,
 )
 from event_manager.ui.views.attendee_view import AttendeeView
+from event_manager.ui.views.email_dialog import show_send_results
+from event_manager.ui.views.email_view import EmailView
 from event_manager.ui.views.event_dialog import (
     EventDetailDialog,
     EventDialog,
@@ -2239,3 +2253,414 @@ class SponsorshipUiTests(unittest.TestCase):
         self.assertEqual(str(dialog.benefits_text.cget("state")), "disabled")
         self.assertIn(self.cancelled.title, dialog.event_combo.get())
         worker.assert_not_called()
+
+
+class EmailUiTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = get_tk_root()
+        setup_theme(ttk.Style(self.root))
+        self.email = Mock(spec=EmailService)
+        self.events = Mock(spec=EventService)
+        self.attendees = Mock(spec=AttendeeService)
+        self.registrations = Mock(spec=RegistrationService)
+        self.compose_jobs = self._patch("email_view.run_async")
+        self.history_jobs = self._patch("email_history_view.run_async")
+        self.confirm = self._patch("email_view.messagebox.askyesno")
+        self.confirm.return_value = True
+        self.error = self._patch("email_view.messagebox.showerror")
+        now = datetime(2020, 1, 1)
+        start = datetime(2099, 6, 15, 10)
+        self.event = Event(
+            1, 1, "Hội thảo", None, start, start.replace(hour=12),
+            None, Decimal("0.00"), "scheduled", now, now,
+        )
+        self.events.list_events.return_value = [
+            self.event,
+            replace(self.event, event_id=2, status="draft"),
+            replace(self.event, event_id=3, status="completed"),
+            replace(self.event, event_id=4, status="cancelled"),
+            replace(self.event, event_id=5, start_at=now),
+        ]
+        self.people = [
+            EmailRecipient(i, f"Người nhận {i}", f"person{i}@example.com")
+            for i in range(1, 6)
+        ]
+        self.email.list_recipients.return_value = self.people
+        self.registrations.list_registrations.return_value = [
+            Registration(1, 1, 2, "registered", now, None, None, now),
+        ]
+        self.draft = EmailContent("Tiêu đề có dấu", "Xin chào,\nHẹn gặp lại.")
+        self.email.build_email.return_value = self.draft
+        self.attendees.list_attendees.return_value = [
+            Attendee(1, "Người nhận 1", "new@example.com", None, None, None,
+                     now, now),
+        ]
+        self.log = EmailLog(
+            42, 1, 1, "reminder", "old@example.com", "Nhắc lịch", "pending",
+            None, None, now, now,
+        )
+        self.email.list_logs.return_value = [self.log]
+        self.email.get_log.return_value = self.log
+
+    def _patch(self, name: str) -> Mock:
+        patcher = patch(f"event_manager.ui.views.{name}")
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def _view(self) -> EmailView:
+        view = EmailView(
+            self.root, self.email, self.events, self.attendees,
+            self.registrations,
+        )
+        self.addCleanup(view.destroy)
+        self._finish(self.compose_jobs.call_args)
+        return view
+
+    @staticmethod
+    def _finish(job) -> None:
+        _, task, success, failure = job.args
+        try:
+            result = task()
+        except Exception as error:
+            failure(error)
+        else:
+            success(result)
+
+    @staticmethod
+    def _select(combo: ttk.Combobox, index: int) -> None:
+        combo.current(index)
+        combo.event_generate("<<ComboboxSelected>>")
+
+    def _choose_event(self, view: EmailView) -> None:
+        self._select(view.event_combo, 0)
+        for job in self.compose_jobs.call_args_list[-2:]:
+            self._finish(job)
+
+    def _compose(self) -> EmailView:
+        view = self._view()
+        self._choose_event(view)
+        return view
+
+    def test_sidebar_opens_email_and_history_tab_without_sending(self) -> None:
+        window = MainWindow(
+            self.root, email_service=self.email,
+            attendee_service=self.attendees,
+        )
+        self.addCleanup(window.destroy)
+        button = window._navigation_buttons["email"]
+        self.assertEqual(button.cget("text"), "Quản lý email")
+        button.invoke()
+        view, = window._content_panel.winfo_children()
+        self.assertIsInstance(view, EmailView)
+        self.assertEqual(
+            [view.notebook.tab(tab, "text") for tab in view.notebook.tabs()],
+            ["Soạn và gửi email", "Lịch sử gửi"],
+        )
+        self.assertEqual(view.notebook.select(), str(view.compose_tab))
+        view.notebook.select(view.history)
+        self.root.update_idletasks()
+        self.assertEqual(view.notebook.select(), str(view.history))
+        self.email.send_batch.assert_not_called()
+        window._navigation_buttons["attendees"].invoke()
+        self.assertIsInstance(
+            window._content_panel.winfo_children()[0], AttendeeView,
+        )
+        self.assertFalse(view.winfo_exists())
+
+    def test_select_recipients_and_clear_when_type_changes(self) -> None:
+        view = self._compose()
+        self.email.list_recipients.assert_called_once_with(1, "invitation")
+        tree = view.recipient_tree
+        self.assertEqual(tree.set("1", "registration"), "Chưa đăng ký")
+        self.assertEqual(tree.set("2", "registration"), "Đã đăng ký")
+        self.assertEqual(tree.set("2", "email"), "person2@example.com")
+        tree.selection_set("1")
+        tree.event_generate("<<TreeviewSelect>>")
+        self.assertEqual(view.selected_note.get(), "Đã chọn 1 người")
+        tree.selection_add("2")
+        tree.event_generate("<<TreeviewSelect>>")
+        self.assertEqual(view.selected_note.get(), "Đã chọn 2 người")
+        view.select_all_button.invoke()
+        self.assertEqual(len(tree.selection()), 5)
+        view.clear_button.invoke()
+        self.assertEqual(tree.selection(), ())
+        self.assertTrue(view.send_button.instate(["disabled"]))
+        view.select_all_button.invoke()
+        self.email.list_recipients.return_value = [self.people[1]]
+        self._select(view.type_combo, 1)
+        self.assertEqual(tree.selection(), ())
+        for job in self.compose_jobs.call_args_list[-2:]:
+            self._finish(job)
+        self.email.list_recipients.assert_called_with(1, "reminder")
+        self.assertEqual(tree.get_children(), ("2",))
+        view.reload_button.invoke()
+        self._finish(self.compose_jobs.call_args)
+        self.email.send_batch.assert_not_called()
+
+    def test_unavailable_events_never_offer_to_send(self) -> None:
+        view = self._view()
+        for index in range(1, 5):
+            with self.subTest(index=index):
+                self._select(view.event_combo, index)
+                self.assertIn("giờ Việt Nam", view.event_info.get())
+                self.assertIn("Chỉ gửi trước", view.recipient_note.get())
+                self.assertTrue(view.send_button.instate(["disabled"]))
+                view.send_button.invoke()
+        self.confirm.assert_not_called()
+        self.email.list_recipients.assert_not_called()
+        self.email.send_batch.assert_not_called()
+
+    def test_preview_and_template_keep_drafts_per_type(self) -> None:
+        preview = self._patch("email_view.show_email_text")
+        view = self._compose()
+        self.email.build_email.assert_called_once_with(1, "invitation")
+        view.subject.delete(0, tk.END)
+        view.subject.insert(0, "Bản nháp đã chỉnh")
+        view.preview_button.invoke()
+        self.assertIn("Bản nháp đã chỉnh", preview.call_args.args[2])
+        self.assertIn(self.draft.body, preview.call_args.args[2])
+        self._select(view.type_combo, 1)
+        self._finish(self.compose_jobs.call_args)
+        self.email.build_email.assert_called_with(1, "reminder")
+        self._select(view.type_combo, 0)
+        self.assertEqual(view.subject.get(), "Bản nháp đã chỉnh")
+        self.confirm.return_value = False
+        view.template_button.invoke()
+        self.assertEqual(view.subject.get(), "Bản nháp đã chỉnh")
+        self.confirm.return_value = True
+        view.template_button.invoke()
+        self._finish(self.compose_jobs.call_args)
+        self.assertEqual(view.subject.get(), self.draft.subject)
+        self.email.send_batch.assert_not_called()
+
+    def test_stale_recipient_and_template_responses_are_ignored(self) -> None:
+        view = self._view()
+        self._select(view.event_combo, 0)
+        old_recipients, old_template = self.compose_jobs.call_args_list[-2:]
+        self._select(view.type_combo, 1)
+        new_recipients, new_template = self.compose_jobs.call_args_list[-2:]
+        view.subject.insert(0, "Nháp đang soạn")
+        self.email.list_recipients.side_effect = [
+            [self.people[1]], [self.people[0]],
+        ]
+        jobs = (new_recipients, old_recipients, old_template, new_template)
+        for job in jobs:
+            self._finish(job)
+        self.assertEqual(view.recipient_tree.get_children(), ("2",))
+        self.assertEqual(view.subject.get(), "Nháp đang soạn")
+
+    def test_invalid_subject_body_or_selection_cannot_send(self) -> None:
+        view = self._compose()
+        view.send_button.invoke()
+        self.confirm.assert_not_called()
+        view.select_all_button.invoke()
+        for subject in ("", " ", "a" * 256, "a\nb"):
+            with self.subTest(subject=subject):
+                view.subject.delete(0, tk.END)
+                view.subject.insert(0, subject)
+                view.send_button.invoke()
+                self.assertIn("Tiêu đề", view.send_note.get())
+        view.subject.delete(0, tk.END)
+        view.subject.insert(0, "Hợp lệ")
+        view.body.delete("1.0", tk.END)
+        view.send_button.invoke()
+        self.assertIn("Nội dung", view.send_note.get())
+        self.confirm.assert_not_called()
+        self.email.send_batch.assert_not_called()
+
+    def test_cancel_and_confirm_freezes_one_batch_and_refreshes(self) -> None:
+        results_dialog = self._patch("email_view.show_send_results")
+        view = self._compose()
+        view.select_all_button.invoke()
+        self.confirm.return_value = False
+        view.send_button.invoke()
+        confirmation = self.confirm.call_args.args[1]
+        for fragment in (self.event.title, "Thư mời", "5", self.draft.subject,
+                         "email thật"):
+            self.assertIn(fragment, confirmation)
+        self.assertEqual(self.compose_jobs.call_count, 3)
+        self.email.send_batch.assert_not_called()
+
+        def accept(*_args, **_kwargs) -> bool:
+            self.assertTrue(view.send_button.instate(["disabled"]))
+            view.send_button.invoke()
+            return True
+
+        self.confirm.side_effect = accept
+        view.send_button.invoke()
+        view.send_button.invoke()
+        view.send_button.event_generate("<Return>")
+        self.assertEqual(self.confirm.call_count, 2)
+        self.assertEqual(str(view.body.cget("state")), "disabled")
+        self.assertTrue(view.event_combo.instate(["disabled"]))
+        self.assertTrue(view.reload_button.instate(["disabled"]))
+        self.assertEqual(self.compose_jobs.call_count, 4)
+        batch = [
+            EmailSendResult(1, 11, "sent", True),
+            EmailSendResult(2, 12, "failed", True),
+            EmailSendResult(3, 13, "unknown", False),
+            EmailSendResult(4, 14, "sent", False),
+            EmailSendResult(5, None, "not_sent", False),
+        ]
+        self.email.send_batch.return_value = batch
+        self._finish(self.compose_jobs.call_args)
+        self.email.send_batch.assert_called_once_with(
+            1, (1, 2, 3, 4, 5), "invitation", self.draft,
+        )
+        names = {row.attendee_id: row.full_name for row in self.people}
+        results_dialog.assert_called_once_with(view, batch, names)
+        self.assertIn("1/5", view.send_note.get())
+        self.assertEqual(view.recipient_tree.selection(), ())
+        self._finish(self.compose_jobs.call_args)
+        self._finish(self.history_jobs.call_args)
+        self.email.list_logs.assert_called_once()
+        self.assertEqual(str(view.body.cget("state")), "normal")
+
+    def test_missing_smtp_preserves_draft_and_redacts_error(self) -> None:
+        view = self._compose()
+        view.select_all_button.invoke()
+        self.email.send_batch.side_effect = ConfigurationError("host=private")
+        view.send_button.invoke()
+        self._finish(self.compose_jobs.call_args)
+        message = self.error.call_args.args[1]
+        self.assertIn("SMTP_HOST", message)
+        self.assertNotIn("host=private", message)
+        self.assertEqual(view.subject.get(), self.draft.subject)
+        self.assertEqual(view.body.get("1.0", "end-1c"), self.draft.body)
+        self.assertTrue(view.send_button.instate(["!disabled"]))
+        self.assertEqual(len(view.recipient_tree.selection()), 5)
+
+    def test_leaving_email_keeps_send_running_and_drops_callback(self) -> None:
+        result_dialog = self._patch("email_view.show_send_results")
+        started = ThreadEvent()
+        release = ThreadEvent()
+        completed = ThreadEvent()
+
+        def send(*_args) -> list[EmailSendResult]:
+            started.set()
+            release.wait(2)
+            completed.set()
+            return [EmailSendResult(1, 11, "sent", True)]
+
+        self.addCleanup(release.set)
+        self.email.send_batch.side_effect = send
+        window = MainWindow(self.root, email_service=self.email,
+                            event_service=self.events)
+        self.addCleanup(window.destroy)
+        window._navigation_buttons["email"].invoke()
+        view, = window._content_panel.winfo_children()
+        self._finish(self.compose_jobs.call_args)
+        self._choose_event(view)
+        view.recipient_tree.selection_set("1")
+        view.recipient_tree.event_generate("<<TreeviewSelect>>")
+        self.compose_jobs.side_effect = run_async
+        view.send_button.invoke()
+        self.assertTrue(started.wait(1))
+        polls = set(self.root.tk.splitlist(self.root.tk.call("after", "info")))
+        window._navigation_buttons["overview"].invoke()
+        self.assertFalse(view.winfo_exists())
+        remaining = set(self.root.tk.splitlist(
+            self.root.tk.call("after", "info")
+        ))
+        self.assertTrue(polls - remaining)
+        self.assertFalse(completed.is_set())
+        release.set()
+        self.assertTrue(completed.wait(1))
+        self.root.update()
+        result_dialog.assert_not_called()
+        self.error.assert_not_called()
+        self.email.send_batch.assert_called_once_with(
+            1, (1,), "invitation", self.draft,
+        )
+
+    def test_history_combines_filters_and_keeps_archived_email(self) -> None:
+        detail = self._patch("email_history_view.show_email_text")
+        view = self._view()
+        history = view.history
+        view.notebook.select(history)
+        view.notebook.event_generate("<<NotebookTabChanged>>")
+        self._finish(self.history_jobs.call_args)
+        tree = history.tree
+        self.assertEqual(tree.set("42", "email"), "old@example.com")
+        self.assertEqual(tree.set("42", "status"), "Đang xử lý / Cần đối soát")
+        history.event_filter.current(1)
+        history.attendee_filter.current(1)
+        history.type_filter.current(2)
+        self._select(history.status_filter, 1)
+        self._finish(self.history_jobs.call_args)
+        self.email.list_logs.assert_called_with(
+            1, 1, status="pending", email_type="reminder",
+        )
+        self.log = replace(self.log, error_message="host=private")
+        self.email.get_log.return_value = self.log
+        tree.selection_set("42")
+        tree.event_generate("<<TreeviewSelect>>")
+        history.detail_button.invoke()
+        self._finish(self.history_jobs.call_args)
+        self.email.get_log.assert_called_once_with(42)
+        message = detail.call_args.args[2]
+        self.assertIn("old@example.com", message)
+        self.assertNotIn("new@example.com", message)
+        self.assertIn("Nội dung thư không được lưu", message)
+        self.assertNotIn("host=private", message)
+
+    def test_history_discards_stale_results_and_can_recover(self) -> None:
+        view = self._view()
+        history = view.history
+        view.notebook.select(history)
+        view.notebook.event_generate("<<NotebookTabChanged>>")
+        old_job = self.history_jobs.call_args
+        self._select(history.status_filter, 2)
+        current_job = self.history_jobs.call_args
+        old_job.args[2](([self.log], {}, {}))
+        self.assertEqual(history.tree.get_children(), ())
+        current_job.args[3](DatabaseOperationError("SQL secret"))
+        self.assertIn("Không thể tải", history.note.get())
+        self.assertNotIn("SQL secret", history.note.get())
+        refresh, = [
+            child for child in history.detail_button.master.winfo_children()
+            if isinstance(child, ttk.Button)
+            and child.cget("text") == "Làm mới"
+        ]
+        refresh.invoke()
+        self._finish(self.history_jobs.call_args)
+        self.email.list_logs.assert_called_with(
+            None, None, status=None, email_type=None,
+        )
+        self.assertEqual(history.tree.get_children(), ("42",))
+
+    def test_results_dialog_distinguishes_per_recipient_outcomes(self) -> None:
+        result = [
+            EmailSendResult(1, 11, "sent", True),
+            EmailSendResult(2, 12, "failed", True, SMTPResult.REJECTED.value),
+            EmailSendResult(3, 13, "unknown", False),
+            EmailSendResult(4, 14, "sent", False),
+            EmailSendResult(5, None, "not_sent", False),
+        ]
+        names = {row.attendee_id: row.full_name for row in self.people}
+        dialog = show_send_results(self.root, result, names)
+        self.addCleanup(dialog.destroy)
+        area, = dialog.winfo_children()
+        frame, = [w for w in area.winfo_children() if isinstance(w, ttk.Frame)]
+        tree, = [
+            w for w in frame.winfo_children() if isinstance(w, ttk.Treeview)
+        ]
+        self.assertEqual(
+            [tree.set(key, "status") for key in tree.get_children()],
+            [
+                "Đã gửi", "Gửi thất bại",
+                "Chưa xác định kết quả gửi – cần đối soát",
+                "SMTP đã tiếp nhận · lịch sử chưa xác nhận",
+                "Không gửi",
+            ],
+        )
+        self.assertEqual(tree.set("3", "log"), "14")
+        self.assertEqual(tree.set("4", "recipient"), "Người nhận 5")
+        labels = [w for w in area.winfo_children() if isinstance(w, ttk.Label)]
+        self.assertIn("1 đã gửi", labels[1].cget("text"))
+        tree.selection_set("1")
+        tree.event_generate("<<TreeviewSelect>>")
+        self.assertEqual(
+            dialog.getvar(labels[2].cget("textvariable")),
+            SMTPResult.REJECTED.value,
+        )

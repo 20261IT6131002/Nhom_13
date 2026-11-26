@@ -7,6 +7,7 @@ import tkinter as tk
 from event_manager.attendee_service import AttendeeService
 from event_manager.config import ConfigurationError, load_database_config
 from event_manager.database import DatabaseClient
+from event_manager.email_service import EmailService
 from event_manager.event_service import EventService
 from event_manager.expense_service import (
     ExpenseCategoryService,
@@ -36,6 +37,7 @@ def main() -> int:
     expense_category_service: ExpenseCategoryService | None = None
     sponsor_service: SponsorService | None = None
     sponsorship_service: SponsorshipService | None = None
+    email_service: EmailService | None = None
     service_error: str | None = None
 
     try:
@@ -49,6 +51,7 @@ def main() -> int:
         expense_service = ExpenseService(client)
         sponsor_service = SponsorService(client)
         sponsorship_service = SponsorshipService(client)
+        email_service = EmailService(client)
     except ConfigurationError as exc:
         service_error = str(exc)
     except Exception as exc:
@@ -64,6 +67,7 @@ def main() -> int:
         expense_category_service=expense_category_service,
         sponsor_service=sponsor_service,
         sponsorship_service=sponsorship_service,
+        email_service=email_service,
         service_error=service_error,
     )
     main_window.pack(fill=tk.BOTH, expand=True)
