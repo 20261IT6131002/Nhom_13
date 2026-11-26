@@ -439,12 +439,18 @@ class DashboardView(ttk.Frame):
         if service is None or self._catalog_loading:
             return
         self._catalog_loading = True
+        previous_error = self._catalog_error
         self._catalog_error = ""
         if self._report_event_id is None:
             self.report_note.configure(text="Đang tải danh sách sự kiện…")
 
         def loaded(events: list[Event]) -> None:
             self._catalog_loading = False
+            if (
+                previous_error
+                and self.filter_error.cget("text") == previous_error
+            ):
+                self._set_filter_error()
             event_id = self._events.get(self.event_combo.get())
             label_by_id = {
                 event.event_id: f"{event.title} [#{event.event_id}]"

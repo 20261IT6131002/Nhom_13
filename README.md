@@ -1,7 +1,7 @@
 # Nhom_13
 Ứng dụng Quản lý Sự kiện với Tkinter và MySQL
 
-## Trạng thái hiện tại - Phase 1J.2
+## Trạng thái hiện tại - Phase 1J.3
 
 Ứng dụng có bộ khung desktop bằng Tkinter/ttk, thanh điều hướng và lớp kết nối
 MySQL. Lệnh kiểm tra database đọc cấu hình, kết nối server và đối chiếu tên các
@@ -168,6 +168,11 @@ Các luồng GUI email dùng địa chỉ `example.com` và thêm chốt chặn 
 chạy riêng an toàn với `unittest`. Fixture MySQL của luồng
 email có tiền tố `emailgui1i3-`. Sau mỗi test, cleanup chỉ xóa bản ghi
 thuộc fixture đó và kiểm tra số bản ghi còn lại.
+
+Kiểm thử luồng Dashboard thao tác qua widget và worker Tkinter. Nhóm mock
+bao phủ lỗi tải riêng từng phần, đổi bộ lọc, đổi tab và vòng đời worker.
+Nhóm MySQL đối chiếu bộ lọc, số liệu và báo cáo với fixture có tiền tố
+`dashboard-gui-1j3-`, dùng lại kiểm tra kết nối và dọn fixture hiện có.
 
 Phần lớn test widget dùng cửa sổ Tkinter ẩn. Test phím Enter cần phiên desktop
 có thể cấp focus cho widget. Cần kiểm tra trực quan bố cục ở các mức DPI,

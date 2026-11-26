@@ -38,16 +38,15 @@ FIXTURE_COLUMNS = (
 ZERO = Decimal("0.00")
 
 
-class DashboardIntegrationTests(unittest.TestCase):
-    database: TestDatabaseClient | None = None
+class DashboardFixture:
+    """Chuẩn bị và dọn fixture dùng cho integration và GUI flows."""
 
-    @classmethod
-    def setUpClass(cls) -> None:
-        if cls.database is None:
-            raise unittest.SkipTest("Dùng python run_all_tests.py.")
+    database: TestDatabaseClient | None = None
+    fixture_prefix = PREFIX
 
     def setUp(self) -> None:
-        self.prefix = PREFIX + uuid4().hex + "-"
+        super().setUp()
+        self.prefix = self.fixture_prefix + uuid4().hex + "-"
         self.addCleanup(self.cleanup_data)
         with self.database.connection() as connection:
             with closing(connection.cursor()) as cursor:
@@ -200,6 +199,14 @@ class DashboardIntegrationTests(unittest.TestCase):
                     ],
                 )
         return ids, a, b
+
+
+class DashboardIntegrationTests(DashboardFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        if cls.database is None:
+            raise unittest.SkipTest("Dùng python run_all_tests.py.")
+        super().setUpClass()
 
     def test_scoped_summary_preserves_history_and_exact_money(self) -> None:
         before = self.service.get_overview(self.scope).system
