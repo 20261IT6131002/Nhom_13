@@ -710,7 +710,8 @@ class ExpenseDialog(tk.Toplevel):
             return None
         try:
             if "," in amount_raw and not re.fullmatch(
-                r"[+-]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?", amount_raw,
+                r"[+-]?[1-9][0-9]{0,2}(?:,[0-9]{3})+(?:\.[0-9]+)?",
+                amount_raw,
             ):
                 raise InvalidOperation
             amount = Decimal(amount_raw.replace(",", ""))

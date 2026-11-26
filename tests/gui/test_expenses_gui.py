@@ -175,7 +175,7 @@ class ExpenseWidgetTests(ExpenseGuiCase):
         for value, message in (
             ("0", "từ 0.01"), ("-0.20", "từ 0.01"), ("abc", "hợp lệ"),
             ("10000000000000", "từ 0.01"), ("0.105", "2 chữ số"),
-            ("0,10", "hợp lệ"),
+            ("0,10", "hợp lệ"), ("0,100", "hợp lệ"),
         ):
             with self.subTest(amount=value):
                 enter_text(dialog._amount_entry, value)
