@@ -6,6 +6,7 @@ import tkinter as tk
 
 from event_manager.attendee_service import AttendeeService
 from event_manager.config import ConfigurationError, load_database_config
+from event_manager.dashboard_service import DashboardService
 from event_manager.database import DatabaseClient
 from event_manager.email_service import EmailService
 from event_manager.event_service import EventService
@@ -38,6 +39,7 @@ def main() -> int:
     sponsor_service: SponsorService | None = None
     sponsorship_service: SponsorshipService | None = None
     email_service: EmailService | None = None
+    dashboard_service: DashboardService | None = None
     service_error: str | None = None
 
     try:
@@ -52,10 +54,11 @@ def main() -> int:
         sponsor_service = SponsorService(client)
         sponsorship_service = SponsorshipService(client)
         email_service = EmailService(client)
+        dashboard_service = DashboardService(client)
     except ConfigurationError as exc:
         service_error = str(exc)
-    except Exception as exc:
-        service_error = f"Lỗi nạp cấu hình: {exc}"
+    except Exception:
+        service_error = "Không thể khởi tạo kết nối cơ sở dữ liệu."
 
     main_window = MainWindow(
         root,
@@ -68,6 +71,7 @@ def main() -> int:
         sponsor_service=sponsor_service,
         sponsorship_service=sponsorship_service,
         email_service=email_service,
+        dashboard_service=dashboard_service,
         service_error=service_error,
     )
     main_window.pack(fill=tk.BOTH, expand=True)

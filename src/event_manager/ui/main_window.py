@@ -7,6 +7,7 @@ from tkinter import ttk
 from typing import Final
 
 from event_manager.attendee_service import AttendeeService
+from event_manager.dashboard_service import DashboardService
 from event_manager.email_service import EmailService
 from event_manager.event_service import EventService
 from event_manager.expense_service import (
@@ -27,6 +28,7 @@ from event_manager.ui.theme import (
     setup_theme,
 )
 from event_manager.ui.views.attendee_view import AttendeeView
+from event_manager.ui.views.dashboard_view import DashboardView
 from event_manager.ui.views.email_view import EmailView
 from event_manager.ui.views.event_view import EventView
 from event_manager.ui.views.expense_view import ExpenseView
@@ -45,7 +47,6 @@ NAVIGATION_ITEMS: Final[tuple[tuple[str, str], ...]] = (
     ("expenses", "Quản lý chi phí"),
     ("sponsors", "Quản lý tài trợ"),
     ("email", "Quản lý email"),
-    ("reports", "Thống kê/Báo cáo"),
 )
 
 
@@ -75,6 +76,7 @@ class MainWindow(ttk.Frame):
         sponsor_service: SponsorService | None = None,
         sponsorship_service: SponsorshipService | None = None,
         email_service: EmailService | None = None,
+        dashboard_service: DashboardService | None = None,
     ) -> None:
         super().__init__(master, style="App.TFrame")
         self._venue_service = venue_service
@@ -86,6 +88,7 @@ class MainWindow(ttk.Frame):
         self._sponsor_service = sponsor_service
         self._sponsorship_service = sponsorship_service
         self._email_service = email_service
+        self._dashboard_service = dashboard_service
         self._service_error = service_error
 
         self._navigation_buttons: dict[str, ttk.Button] = {}
@@ -96,8 +99,9 @@ class MainWindow(ttk.Frame):
         self._configure_styles()
         self._build_layout()
 
-        # Mặc định mở tab Sự kiện hoặc Địa điểm nếu đã có service, hoặc mở Tổng quan
-        if self._event_service is not None:
+        if self._dashboard_service is not None:
+            initial_page = "overview"
+        elif self._event_service is not None:
             initial_page = "events"
         elif self._venue_service is not None:
             initial_page = "venues"
@@ -172,7 +176,7 @@ class MainWindow(ttk.Frame):
         ).pack(anchor=tk.W)
         ttk.Label(
             header,
-            text="Giai đoạn 1C · Quản lý địa điểm và sự kiện",
+            text="Quản lý sự kiện, người tham dự và nguồn lực",
             style="PageSubtitle.TLabel",
         ).pack(anchor=tk.W, pady=(2, 0))
 
@@ -200,8 +204,9 @@ class MainWindow(ttk.Frame):
             or self._sponsor_service is not None
             or self._sponsorship_service is not None
             or self._email_service is not None
+            or self._dashboard_service is not None
         ):
-            status_text = "Sẵn sàng · Đã kết nối cơ sở dữ liệu MySQL"
+            status_text = "Sẵn sàng · Đã cấu hình cơ sở dữ liệu MySQL"
         else:
             status_text = "Sẵn sàng · Chưa kết nối cơ sở dữ liệu"
 
@@ -243,7 +248,10 @@ class MainWindow(ttk.Frame):
         elif page_key == "email":
             self._render_email_page()
         else:
-            self._render_placeholder_page(page_key)
+            view = DashboardView(
+                self._content_panel, self._dashboard_service, self._event_service,
+            )
+            view.pack(fill=tk.BOTH, expand=True)
 
     def _render_email_page(self) -> None:
         view = EmailView(
@@ -308,40 +316,3 @@ class MainWindow(ttk.Frame):
             service=self._venue_service,
         )
         venue_view.pack(fill=tk.BOTH, expand=True)
-
-    def _render_placeholder_page(self, page_key: str) -> None:
-        """Hiển thị trang giữ chỗ trung thực cho các phân hệ chưa triển khai."""
-        card = ttk.Frame(
-            self._content_panel,
-            style="Card.TFrame",
-            padding=(36, 32),
-        )
-        card.pack(fill=tk.BOTH, expand=True)
-
-        ttk.Label(
-            card,
-            text=self._page_titles[page_key],
-            style="PageTitle.TLabel",
-            font=("Segoe UI Semibold", 20),
-        ).pack(anchor=tk.W)
-
-        ttk.Separator(card, orient=tk.HORIZONTAL).pack(
-            fill=tk.X,
-            pady=(16, 28),
-        )
-
-        ttk.Label(
-            card,
-            text="Chức năng đang phát triển",
-            style="Development.TLabel",
-        ).pack(anchor=tk.W)
-        ttk.Label(
-            card,
-            text=(
-                "Phân hệ này đang trong kế hoạch phát triển của các giai đoạn "
-                "tiếp theo. Dữ liệu cùng nghiệp vụ chưa được kích hoạt."
-            ),
-            style="Description.TLabel",
-            wraplength=720,
-            justify=tk.LEFT,
-        ).pack(anchor=tk.W, pady=(10, 0))

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
+import gc
 from threading import Event as ThreadEvent
 from types import SimpleNamespace
 import tkinter as tk
@@ -15,6 +16,22 @@ from unittest.mock import MagicMock, Mock, patch
 from event_manager.attendee import Attendee, AttendeeInput
 from event_manager.attendee_service import AttendeeService
 from event_manager.config import ConfigurationError
+from event_manager.dashboard import (
+    CategoryExpense,
+    DashboardCharts,
+    DashboardFilter,
+    DashboardOverview,
+    EmailStats,
+    EventCounts,
+    EventFinance,
+    EventReport,
+    FinancialTotals,
+    MonthlyEventCount,
+    RegistrationStats,
+    SystemCounts,
+    UpcomingEvent,
+)
+from event_manager.dashboard_service import DashboardService
 from event_manager.database import DatabaseOperationError
 from event_manager.email_log import (
     EmailContent,
@@ -23,7 +40,7 @@ from event_manager.email_log import (
     EmailSendResult,
 )
 from event_manager.email_service import EmailService
-from event_manager.event import Event, EventInput
+from event_manager.event import Event, EventInput, EventNotFoundError
 from event_manager.event_service import EventService
 from event_manager.expense import (
     Expense,
@@ -53,6 +70,7 @@ from event_manager.ui.views.attendee_dialog import (
     AttendeeDialog,
 )
 from event_manager.ui.views.attendee_view import AttendeeView
+from event_manager.ui.views.dashboard_view import DashboardView
 from event_manager.ui.views.email_dialog import show_send_results
 from event_manager.ui.views.email_view import EmailView
 from event_manager.ui.views.event_dialog import (
@@ -2664,3 +2682,389 @@ class EmailUiTests(unittest.TestCase):
             dialog.getvar(labels[2].cget("textvariable")),
             SMTPResult.REJECTED.value,
         )
+
+
+class DashboardUiTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.addCleanup(gc.collect)
+        self.root = get_tk_root()
+        setup_theme(ttk.Style(self.root))
+        self.dashboard = Mock(spec=DashboardService)
+        self.events = Mock(spec=EventService)
+        worker = patch("event_manager.ui.views.dashboard_view.run_async")
+        self.jobs = worker.start()
+        self.addCleanup(worker.stop)
+        self.addCleanup(self.jobs.reset_mock)
+        start, end = datetime(2099, 6, 19, 9), datetime(2099, 6, 19, 12)
+        self.event = Event(
+            1, 1, "Hội thảo công nghệ và kết nối sinh viên", None, start, end,
+            None, Decimal("0.00"), "scheduled", start, start,
+        )
+        self.cancelled = replace(
+            self.event, event_id=2, title="Ngày hội đã hủy", status="cancelled",
+        )
+        self.system = SystemCounts(8, 6, 135, 5, 3)
+        self.event_counts = EventCounts(2, 4, 8, 1)
+        self.registrations = RegistrationStats(10, 3, 0, 1, 6, 0, 8)
+        self.money = FinancialTotals(
+            Decimal("0.00"), Decimal("1234567890123.45"),
+            Decimal("1500000.55"), Decimal("1000000.30"),
+        )
+        self.emails = EmailStats(20, 16, 11, 9, 16, 1, 3)
+        self.categories = [
+            CategoryExpense(3, "Âm thanh và ánh sáng sân khấu", self.money.expenses),
+        ]
+        self.overview = DashboardOverview(
+            self.system, self.event_counts, self.registrations,
+            self.money, self.emails, [
+                UpcomingEvent(1, self.event.title, start, end, "Phòng hội trường"),
+            ],
+        )
+        self.charts = DashboardCharts(
+            self.event_counts,
+            [MonthlyEventCount(2098, 12, 8), MonthlyEventCount(2099, 1, 7)],
+            self.categories, [EventFinance(
+                1, self.event.title, "scheduled", self.money,
+            )],
+        )
+        self.events.list_events.return_value = [self.event, self.cancelled]
+        self.dashboard.get_overview.return_value = self.overview
+        self.dashboard.get_chart_data.return_value = self.charts
+        self.dashboard.get_event_report.side_effect = self.event_report
+
+    def event_report(self, event_id: int) -> EventReport:
+        return EventReport(
+            self.event if event_id == 1 else self.cancelled, self.registrations,
+            self.money, self.emails, self.categories,
+        )
+
+    def _view(self, *, load: bool = True) -> DashboardView:
+        view = DashboardView(self.root, self.dashboard, self.events)
+        self.addCleanup(view.destroy)
+        if load:
+            self._complete(*self.jobs.call_args_list)
+        return view
+
+    def _complete(self, *jobs) -> None:
+        for job in jobs:
+            _, task, success, failure = job.args
+            try:
+                value = task()
+            except Exception as error:
+                failure(error)
+            else:
+                success(value)
+
+    @staticmethod
+    def _chart_labels(chart) -> list[str]:
+        canvas = chart.canvas
+        return [
+            canvas.itemcget(item, "text") for item in canvas.find_all()
+            if canvas.type(item) == "text"
+        ]
+
+    @staticmethod
+    def _value(panel, key: str) -> str:
+        return panel.values[key].cget("text")
+
+    @staticmethod
+    def _tab(view: DashboardView, tab: ttk.Frame) -> None:
+        view.notebook.select(tab)
+        view.notebook.event_generate("<<NotebookTabChanged>>")
+
+    def test_dashboard_is_default_and_uses_one_navigation_entry(self) -> None:
+        window = MainWindow(
+            self.root, event_service=self.events,
+            dashboard_service=self.dashboard,
+        )
+        self.addCleanup(window.destroy)
+        view, = window._content_panel.winfo_children()
+        self.assertIsInstance(view, DashboardView)
+        self.assertNotIn("reports", window._navigation_buttons)
+        self.assertEqual(
+            [view.notebook.tab(tab, "text") for tab in view.notebook.tabs()],
+            ["Tổng quan", "Tài chính", "Báo cáo sự kiện"],
+        )
+        self._tab(view, view.finance_tab)
+        self.assertEqual(view.notebook.select(), str(view.finance_tab))
+        self.assertTrue(view.filter_panel.winfo_manager())
+        self._tab(view, view.report_tab)
+        self.assertFalse(view.filter_panel.winfo_manager())
+        with patch.object(EventView, "refresh"):
+            window._navigation_buttons["events"].invoke()
+        child, = window._content_panel.winfo_children()
+        self.assertIsInstance(child, EventView)
+        self.assertFalse(view.winfo_exists())
+        window._navigation_buttons["overview"].invoke()
+        child, = window._content_panel.winfo_children()
+        self.assertIsInstance(child, DashboardView)
+
+    def test_overview_shows_system_scope_registrations_and_email(self) -> None:
+        view = self._view()
+        system, scope = view.system_metrics, view.scope_metrics
+        self.assertEqual(self._value(system, "attendees"), "135")
+        self.assertEqual(self._value(system, "active_venues"), "6")
+        self.assertEqual(self._value(scope, "events"), "15")
+        self.assertEqual(self._value(scope, "valid"), "9")
+        self.assertEqual(self._value(scope, "check_in_rate"), "0%")
+        self.assertEqual(self._value(view.registration_metrics, "attended"), "0")
+        self.assertEqual(
+            self._value(view.registration_metrics, "registered"), "3",
+        )
+        for key, expected in (
+            ("total", "20"), ("unique_recipients", "16"), ("invitation", "11"),
+            ("reminder", "9"), ("sent", "16"), ("failed", "1"), ("pending", "3"),
+        ):
+            self.assertEqual(self._value(view.email_metrics, key), expected)
+        values = view.upcoming_table.tree.item("1", "values")
+        self.assertEqual(values, (
+            self.event.title, "19/06/2099 09:00", "19/06/2099 12:00",
+            "Phòng hội trường",
+        ))
+        status = self._chart_labels(view.status_chart)
+        for label in ("Bản nháp", "Đã lên lịch", "Đã hoàn thành", "Đã hủy"):
+            self.assertTrue(any(text.startswith(label[:4]) for text in status))
+        months = self._chart_labels(view.month_chart)
+        self.assertLess(months.index("12/2098"), months.index("01/2099"))
+
+    def test_combines_and_clears_filters_with_global_system_counts(self) -> None:
+        view = self._view()
+        view.event_combo.current(1)
+        view.status_combo.set("Đã lên lịch")
+        view.start_entry.insert(0, "2099-06-01")
+        view.end_entry.insert(0, "2099-06-30")
+        new_events = EventCounts(0, 1, 0, 0)
+        self.dashboard.get_overview.return_value = replace(
+            self.overview, events=new_events,
+        )
+        self.dashboard.get_chart_data.return_value = replace(
+            self.charts, events_by_status=new_events,
+        )
+        view.apply_button.invoke()
+        # Lặp cùng bộ lọc trong lúc tải không tạo thêm công việc.
+        view.apply_button.invoke()
+        self.assertEqual(self.jobs.call_count, 5)
+        self._complete(*self.jobs.call_args_list[-2:])
+        expected = DashboardFilter(
+            event_id=1, start_from=date(2099, 6, 1), start_to=date(2099, 6, 30),
+            status="scheduled",
+        )
+        self.dashboard.get_overview.assert_called_with(expected)
+        self.dashboard.get_chart_data.assert_called_with(expected)
+        self.assertEqual(self._value(view.scope_metrics, "events"), "1")
+        self.assertEqual(self._value(view.system_metrics, "attendees"), "135")
+        view.clear_button.invoke()
+        self.assertEqual(view.event_combo.get(), "Tất cả")
+        self.assertEqual(view.status_combo.get(), "Tất cả")
+        self.assertFalse(view.start_entry.get())
+        self.assertFalse(view.end_entry.get())
+        self._complete(*self.jobs.call_args_list[-2:])
+        self.dashboard.get_chart_data.assert_called_with(DashboardFilter())
+
+    def test_rejects_invalid_dates_and_status_before_loading(self) -> None:
+        view = self._view()
+        for start, end, text in (
+            ("2099-02-30", "", "yyyy-mm-dd"),
+            ("2099-06-30", "2099-06-01", "không được sau"),
+            ("20990601", "", "yyyy-mm-dd"),
+        ):
+            with self.subTest(start=start, end=end):
+                entries = ((view.start_entry, start), (view.end_entry, end))
+                for widget, value in entries:
+                    widget.delete(0, "end")
+                    widget.insert(0, value)
+                view.apply_button.invoke()
+                self.assertIn(text, view.filter_error.cget("text"))
+        view.start_entry.delete(0, "end")
+        view.status_combo.set("Trạng thái lạ")
+        view.apply_button.invoke()
+        self.assertIn("Trạng thái", view.filter_error.cget("text"))
+        view.status_combo.set("Tất cả")
+        view.event_combo.set("Sự kiện vừa bị xóa")
+        view.apply_button.invoke()
+        self.assertIn("chọn sự kiện", view.filter_error.cget("text"))
+        self.assertEqual(self.jobs.call_count, 3)
+
+    def test_money_charts_keep_decimal_zero_and_negative(self) -> None:
+        view = self._view()
+        self._tab(view, view.finance_tab)
+        amounts = view.finance_metrics.values
+        self.assertEqual(amounts["budget"].cget("text"), "0.00 VNĐ")
+        exact = "1,234,567,890,123.45 VNĐ"
+        self.assertEqual(amounts["expenses"].cget("text"), exact)
+        self.assertEqual(amounts["outstanding"].cget("text"), "500,000.25 VNĐ")
+        difference = amounts["budget_difference"].cget("text")
+        self.assertIn("-" + exact, difference)
+        self.assertIn("Vượt ngân sách", difference)
+        self.assertIn(exact, self._chart_labels(view.category_chart))
+        self.assertIn("0.00 VNĐ", self._chart_labels(view.budget_chart))
+        self.assertEqual(view.sponsor_table.tree.item("1", "values")[1:],
+                         ("1,500,000.55 VNĐ", "1,000,000.30 VNĐ"))
+
+    def test_empty_scope_shows_real_zero_and_no_rate(self) -> None:
+        zero = Decimal("0.00")
+        empty = EventCounts(0, 0, 0, 0)
+        self.dashboard.get_overview.return_value = replace(
+            self.overview, events=empty, upcoming=[],
+            registrations=RegistrationStats(0, 0, 0, 0, 0, 0, 0),
+            finance=FinancialTotals(zero, zero, zero, zero),
+        )
+        self.dashboard.get_chart_data.return_value = DashboardCharts(
+            empty, [], [], [],
+        )
+        view = self._view()
+        self.assertEqual(self._value(view.scope_metrics, "events"), "0")
+        self.assertEqual(self._value(view.scope_metrics, "check_in_rate"), "—")
+        self.assertEqual(self._value(view.finance_metrics, "budget"), "0.00 VNĐ")
+        self.assertEqual(view.upcoming_table.tree.get_children(), ())
+        self.assertIn("Không có sự kiện", view.upcoming_table.note.cget("text"))
+        for chart in (view.status_chart, view.category_chart):
+            self.assertEqual(self._chart_labels(chart), ["Không có dữ liệu."])
+
+    def test_report_has_own_picker_and_ignores_stale_result(self) -> None:
+        view = self._view()
+        self._tab(view, view.report_tab)
+        self.assertIn("Chọn sự kiện", view.report_note.cget("text"))
+        for index in (0, 1):
+            view.report_combo.current(index)
+            view.report_combo.event_generate("<<ComboboxSelected>>")
+        old, recent = self.jobs.call_args_list[-2:]
+        self._complete(recent, old)
+        self.assertEqual(view.report_name.cget("text"), self.cancelled.title)
+        self.assertIn("Đã hủy", view.report_info.cget("text"))
+        self.assertIn("19/06/2099", view.report_info.cget("text"))
+        self.assertEqual(self._value(view.report_registrations, "total"), "10")
+        self.assertEqual(self._value(view.report_registrations, "valid"), "9")
+        self.assertEqual(self._value(view.report_finance, "budget"), "0.00 VNĐ")
+        self.assertEqual(view.report_categories.tree.get_children(), ("3",))
+        self.assertEqual(self._value(view.report_emails, "pending"), "3")
+        view.report_refresh.invoke()
+        self._complete(*self.jobs.call_args_list[-2:])
+        self.dashboard.get_event_report.assert_called_with(2)
+
+    def test_report_query_error_keeps_selection_and_can_retry(self) -> None:
+        view = self._view()
+        self._tab(view, view.report_tab)
+        self.dashboard.get_event_report.side_effect = DatabaseOperationError(
+            "schema.internal / secret",
+        )
+        view.report_combo.current(1)
+        selected = view.report_combo.get()
+        view.report_combo.event_generate("<<ComboboxSelected>>")
+        self._complete(self.jobs.call_args)
+        self.assertEqual(view.report_combo.get(), selected)
+        self.assertIn("Không thể tải báo cáo", view.report_note.cget("text"))
+        self.assertNotIn("secret", view.report_note.cget("text"))
+        self.assertFalse(view.report_content.winfo_manager())
+        self.dashboard.get_event_report.side_effect = self.event_report
+        view.report_refresh.invoke()
+        self._complete(*self.jobs.call_args_list[-2:])
+        self.assertEqual(view.report_name.cget("text"), self.cancelled.title)
+
+    def test_partial_error_and_retry_keep_same_scope(self) -> None:
+        view = self._view()
+        view.status_combo.set("Đã lên lịch")
+        self.dashboard.get_chart_data.side_effect = DatabaseOperationError(
+            "SQL secret",
+        )
+        view.apply_button.invoke()
+        self._complete(*self.jobs.call_args_list[-2:])
+        self.assertEqual(self._value(view.scope_metrics, "events"), "15")
+        message, = self._chart_labels(view.month_chart)
+        self.assertIn("Không thể tải biểu đồ", message)
+        self.assertNotIn("secret", message)
+        self.assertTrue(view.refresh_button.instate(["!disabled"]))
+        self.dashboard.get_chart_data.side_effect = None
+        self.dashboard.get_overview.side_effect = EventNotFoundError(
+            "driver details",
+        )
+        view.refresh_button.invoke()
+        self._complete(*self.jobs.call_args_list[-3:])
+        self.assertEqual(self._value(view.scope_metrics, "events"), "—")
+        self.assertIn(
+            "Sự kiện không còn tồn tại", view.overview_note.cget("text"),
+        )
+        self.assertEqual(view.status_combo.get(), "Đã lên lịch")
+        self.dashboard.get_overview.side_effect = None
+        view.refresh_button.invoke()
+        self._complete(*self.jobs.call_args_list[-3:])
+        self.dashboard.get_overview.assert_called_with(
+            DashboardFilter(status="scheduled"),
+        )
+        self.assertEqual(self._value(view.scope_metrics, "events"), "15")
+
+    def test_late_responses_cannot_replace_current_widgets(self) -> None:
+        view = self._view(load=False)
+        self._complete(self.jobs.call_args_list[0])
+        old_overview, old_charts = self.jobs.call_args_list[1:]
+        view.apply_button.invoke()
+        self.assertEqual(self.jobs.call_count, 3)
+        view.status_combo.set("Đã hủy")
+        view.apply_button.invoke()
+        newest = EventCounts(0, 0, 0, 1)
+        self.dashboard.get_overview.side_effect = lambda filters: replace(
+            self.overview, events=newest,
+        ) if filters.status == "cancelled" else self.overview
+        self.dashboard.get_chart_data.side_effect = lambda filters: (
+            DashboardCharts(newest, [], [], [])
+            if filters.status == "cancelled" else self.charts
+        )
+        self._complete(
+            *self.jobs.call_args_list[-2:], old_overview, old_charts,
+        )
+        self.assertIn("Đã hủy", view.overview_note.cget("text"))
+        self.assertEqual(self._value(view.scope_metrics, "events"), "1")
+        self.assertEqual(
+            self._chart_labels(view.month_chart), ["Không có dữ liệu."],
+        )
+        self.assertTrue(view.refresh_button.instate(["!disabled"]))
+
+    def test_chart_pages_keep_order_and_discard_previous_items(self) -> None:
+        view = self._view()
+        chart = view.month_chart
+        many = replace(self.charts, events_by_month=[
+            MonthlyEventCount(2098 + index // 12, index % 12 + 1, index)
+            for index in range(14)
+        ])
+        self.dashboard.get_chart_data.return_value = many
+        view.refresh_button.invoke()
+        self._complete(*self.jobs.call_args_list[-3:])
+        self.assertIn("01/2098", self._chart_labels(chart))
+        self.assertNotIn("01/2099", self._chart_labels(chart))
+        chart.next.invoke()
+        chart.next.invoke()
+        self.assertIn("01/2099", self._chart_labels(chart))
+        self.assertNotIn("01/2098", self._chart_labels(chart))
+        self.assertEqual(chart.page_label.cget("text"), "Trang 3/3")
+        self.assertTrue(chart.next.instate(["disabled"]))
+
+    def test_navigation_drops_worker_callback_for_destroyed_view(self) -> None:
+        started = ThreadEvent()
+        release = ThreadEvent()
+        completed = ThreadEvent()
+        self.addCleanup(release.set)
+
+        def delayed(_filters):
+            started.set()
+            release.wait(3)
+            completed.set()
+            return self.overview
+
+        self.dashboard.get_overview.side_effect = delayed
+        self.jobs.side_effect = run_async
+        window = MainWindow(self.root, dashboard_service=self.dashboard)
+        self.addCleanup(window.destroy)
+        view, = window._content_panel.winfo_children()
+        self.assertTrue(started.wait(1))
+        pending = set(self.root.tk.splitlist(self.root.tk.call("after", "info")))
+        with patch.object(view, "_render_overview") as render:
+            window._navigation_buttons["events"].invoke()
+            self.assertFalse(view.winfo_exists())
+            remaining = set(self.root.tk.splitlist(
+                self.root.tk.call("after", "info"),
+            ))
+            self.assertTrue(pending - remaining)
+            release.set()
+            self.assertTrue(completed.wait(1))
+            self.root.update()
+            render.assert_not_called()

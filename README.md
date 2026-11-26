@@ -1,7 +1,7 @@
 # Nhom_13
 Ứng dụng Quản lý Sự kiện với Tkinter và MySQL
 
-## Trạng thái hiện tại - Phase 1J.1
+## Trạng thái hiện tại - Phase 1J.2
 
 Ứng dụng có bộ khung desktop bằng Tkinter/ttk, thanh điều hướng và lớp kết nối
 MySQL. Lệnh kiểm tra database đọc cấu hình, kết nối server và đối chiếu tên các
@@ -32,6 +32,9 @@ Backend Dashboard cung cấp tổng quan, dữ liệu biểu đồ và báo cáo
 sự kiện bằng truy vấn chỉ đọc. Xem
 [bàn giao backend Dashboard](docs/dashboard-backend.md) để biết API, phạm
 vi lọc và định nghĩa chỉ số.
+Ứng dụng mở mục Tổng quan khi có cấu hình MySQL. Mục này có ba tab
+Tổng quan, Tài chính và Báo cáo sự kiện. Bộ lọc ở hai tab đầu dùng ngày
+bắt đầu sự kiện. Tab Báo cáo sự kiện có bộ chọn riêng.
 
 ## Yêu cầu môi trường
 
@@ -66,8 +69,7 @@ python main.py
 ```
 
 Cửa sổ chính sẽ hiển thị các mục Tổng quan, Sự kiện, Địa điểm, Người tham dự,
-Chi phí, Tài trợ, Quản lý email và Thống kê/Báo cáo. Những chức năng chưa triển khai đều
-được ghi rõ là **Chức năng đang phát triển**.
+Đăng ký / Check-in, Quản lý chi phí, Quản lý tài trợ và Quản lý email.
 
 ## Cấu hình kết nối MySQL
 
