@@ -13,6 +13,7 @@ from event_manager.expense_service import (
     ExpenseService,
 )
 from event_manager.registration_service import RegistrationService
+from event_manager.sponsorship_service import SponsorshipService, SponsorService
 from event_manager.ui.main_window import MainWindow
 from event_manager.venue_service import VenueService
 
@@ -33,6 +34,8 @@ def main() -> int:
     registration_service: RegistrationService | None = None
     expense_service: ExpenseService | None = None
     expense_category_service: ExpenseCategoryService | None = None
+    sponsor_service: SponsorService | None = None
+    sponsorship_service: SponsorshipService | None = None
     service_error: str | None = None
 
     try:
@@ -44,6 +47,8 @@ def main() -> int:
         registration_service = RegistrationService(client)
         expense_category_service = ExpenseCategoryService(client)
         expense_service = ExpenseService(client)
+        sponsor_service = SponsorService(client)
+        sponsorship_service = SponsorshipService(client)
     except ConfigurationError as exc:
         service_error = str(exc)
     except Exception as exc:
@@ -57,6 +62,8 @@ def main() -> int:
         registration_service=registration_service,
         expense_service=expense_service,
         expense_category_service=expense_category_service,
+        sponsor_service=sponsor_service,
+        sponsorship_service=sponsorship_service,
         service_error=service_error,
     )
     main_window.pack(fill=tk.BOTH, expand=True)

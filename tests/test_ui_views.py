@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 import tkinter as tk
 from tkinter import ttk
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from event_manager.attendee import Attendee, AttendeeInput
+from event_manager.database import DatabaseOperationError
 from event_manager.event import Event, EventInput
+from event_manager.event_service import EventService
 from event_manager.expense import (
     Expense,
     ExpenseCategory,
@@ -18,6 +22,18 @@ from event_manager.expense import (
     ExpenseInput,
 )
 from event_manager.registration import Registration
+from event_manager.sponsorship import (
+    Sponsor,
+    SponsorInput,
+    SponsorInUseError,
+    Sponsorship,
+    SponsorshipDuplicateError,
+    SponsorshipInput,
+    SponsorshipTotals,
+)
+from event_manager.sponsorship_service import (
+    SponsorshipService, SponsorService,
+)
 from event_manager.ui.main_window import NAVIGATION_ITEMS, MainWindow
 from event_manager.ui.theme import setup_theme
 from event_manager.ui.views.attendee_dialog import (
@@ -55,6 +71,10 @@ from event_manager.ui.views.registration_view import (
     FILTER_ALL as REGISTRATION_FILTER_ALL,
     RegistrationView,
 )
+from event_manager.ui.views.sponsorship_dialog import (
+    SponsorDialog, SponsorshipDialog,
+)
+from event_manager.ui.views.sponsorship_view import SponsorshipView
 from event_manager.ui.views.venue_dialog import VenueDialog
 from event_manager.ui.views.venue_view import (
     FILTER_ACTIVE,
@@ -1835,3 +1855,387 @@ class ExpenseViewTests(unittest.TestCase):
             self.assertEqual(self.view._exp_event_filter_var.get(), EXPENSE_FILTER_ALL_EVENTS)
             self.assertEqual(self.view._exp_category_filter_var.get(), FILTER_ALL_CATEGORIES)
             mock_load.assert_called_once()
+
+class SponsorshipUiTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = get_tk_root()
+        self.sponsors = Mock(spec=SponsorService)
+        self.sponsorships = Mock(spec=SponsorshipService)
+        self.events = Mock(spec=EventService)
+        stamp = datetime(2030, 5, 20, 8)
+        self.event = Event(
+            1, 1, "Hội nghị Mùa hè", None, stamp, stamp, None,
+            Decimal("10.00"), "completed", stamp, stamp,
+        )
+        self.cancelled = replace(
+            self.event, event_id=2, title="Đã hủy", status="cancelled",
+        )
+        self.sponsor = Sponsor(
+            1, "Công ty Ánh Dương", "Hà An", "an@example.invalid",
+            "+84 123", "Hà Nội", "Hồ sơ", True, stamp, stamp,
+        )
+        self.inactive = replace(
+            self.sponsor, sponsor_id=2, name="Đối tác cũ", is_active=False,
+        )
+        self.other_inactive = replace(
+            self.inactive, sponsor_id=3, name="Đối tác ngừng khác",
+        )
+        self.item = Sponsorship(
+            10, 1, 1, Decimal("0.10"), "pledged",
+            "In logo", None, "Đã liên hệ", stamp, stamp,
+        )
+        self.sponsors.list_sponsors.return_value = [
+            self.sponsor, self.inactive,
+        ]
+        self.sponsorships.list_sponsorships.return_value = [self.item]
+        self.sponsorships.totals_for_event.return_value = SponsorshipTotals(
+            Decimal("0.30"), Decimal("0.10"),
+        )
+        self.events.list_events.return_value = [self.event, self.cancelled]
+
+    def _jobs(self, module: str) -> Mock:
+        patcher = patch(f"event_manager.ui.views.{module}.run_async")
+        mocked = patcher.start()
+        self.addCleanup(patcher.stop)
+        return mocked
+
+    def _complete(self, worker: Mock) -> None:
+        _, task, done, _ = worker.call_args.args
+        done(task())
+
+    def _view(self) -> tuple[SponsorshipView, Mock]:
+        worker = self._jobs("sponsorship_view")
+        view = SponsorshipView(
+            self.root, self.sponsors, self.sponsorships, self.events,
+        )
+        self.addCleanup(view.destroy)
+        for call in worker.call_args_list[:2]:
+            _, task, done, _ = call.args
+            done(task())
+        return view, worker
+
+    def _dialog(self, **kwargs) -> SponsorshipDialog:
+        events = {e.event_id: e for e in (self.event, self.cancelled)}
+        sponsors = {
+            s.sponsor_id: s
+            for s in (self.sponsor, self.inactive, self.other_inactive)
+        }
+        dialog = SponsorshipDialog(
+            self.root, self.sponsorships, events, sponsors, Mock(), **kwargs,
+        )
+        self.addCleanup(self._destroy_dialog, dialog)
+        return dialog
+
+    def _destroy_dialog(self, dialog: tk.Toplevel) -> None:
+        if dialog.winfo_exists():
+            dialog.destroy()
+
+    def _enter(self, widget: ttk.Entry, value: str) -> None:
+        widget.delete(0, tk.END)
+        widget.insert(0, value)
+
+    def test_navigation_opens_sponsorship_view_and_both_tabs(self) -> None:
+        worker = self._jobs("sponsorship_view")
+        window = MainWindow(
+            self.root, sponsor_service=self.sponsors,
+            sponsorship_service=self.sponsorships,
+        )
+        self.addCleanup(window.destroy)
+        button = window._navigation_buttons["sponsors"]
+        self.assertEqual(button.cget("text"), "Quản lý tài trợ")
+        button.invoke()
+        view, = window._content_panel.winfo_children()
+        self.assertIsInstance(view, SponsorshipView)
+        first, second = view.notebook.tabs()
+        self.assertEqual(view.notebook.tab(first, "text"), "Khoản tài trợ")
+        view.notebook.select(second)
+        self.assertEqual(
+            view.notebook.tab(view.notebook.select(), "text"), "Nhà tài trợ",
+        )
+        self.assertEqual(worker.call_count, 1)
+
+    def test_rows_show_names_status_and_empty_state(self) -> None:
+        view, _ = self._view()
+        self.assertEqual(view.sponsor_tree.set("1", "name"), self.sponsor.name)
+        self.assertEqual(
+            view.sponsor_tree.set("2", "active"), "Đã ngừng hoạt động",
+        )
+        tree = view.sponsorship_tree
+        self.assertEqual(tree.set("10", "event"), self.event.title)
+        self.assertEqual(tree.set("10", "sponsor"), self.sponsor.name)
+        self.assertEqual(tree.set("10", "status"), "Đã cam kết")
+        view._render_sponsors([])
+        view._render_sponsorships([])
+        self.assertEqual(view.sponsor_tree.get_children(), ())
+        self.assertEqual(view.sponsorship_tree.get_children(), ())
+        self.assertIn("Không có", view.sponsor_count.get())
+        self.assertIn("Không có", view.sponsorship_count.get())
+
+    def test_search_and_activity_filter_call_service(self) -> None:
+        view, worker = self._view()
+        self._enter(view.search_entry, "Hà An")
+        view.activity_filter.current(1)
+        view.activity_filter.event_generate("<<ComboboxSelected>>")
+        self._complete(worker)
+        self.sponsors.list_sponsors.assert_called_with("Hà An", True)
+        view._reset_sponsor_filters()
+        self._complete(worker)
+        self.sponsors.list_sponsors.assert_called_with("", None)
+
+    def test_combined_filters_totals_and_failed_summary(self) -> None:
+        view, worker = self._view()
+        self.sponsorships.totals_for_event.assert_not_called()
+        self.assertIn("Chọn một sự kiện", view.summary_context.get())
+        view.event_filter.current(1)
+        view.sponsor_filter.current(2)
+        view.status_filter.current(2)
+        view.status_filter.event_generate("<<ComboboxSelected>>")
+        self._complete(worker)
+        self.sponsorships.list_sponsorships.assert_called_with(
+            1, 2, "received",
+        )
+        self.sponsorships.totals_for_event.assert_called_once_with(1)
+        self.assertEqual(
+            [value.get() for value in view.summary_values],
+            ["0.30 VNĐ", "0.10 VNĐ", "0.20 VNĐ"],
+        )
+        self.sponsorships.totals_for_event.return_value = SponsorshipTotals(
+            Decimal("0.00"), Decimal("0.00"),
+        )
+        view._load_sponsorships()
+        self._complete(worker)
+        self.assertEqual(
+            [v.get() for v in view.summary_values], ["0.00 VNĐ"] * 3,
+        )
+        with patch("tkinter.messagebox.showerror") as show:
+            view._load_sponsorships()
+            error = DatabaseOperationError("SQL token host=private")
+            worker.call_args.args[3](error)
+        self.assertEqual(
+            [value.get() for value in view.summary_values], ["—"] * 3,
+        )
+        self.assertNotIn("private", show.call_args.args[1])
+        self.assertIn("cơ sở dữ liệu", show.call_args.args[1])
+
+    def test_latest_filter_result_wins(self) -> None:
+        view, worker = self._view()
+        view.event_filter.current(1)
+        view.event_filter.event_generate("<<ComboboxSelected>>")
+        _, old_task, old_result, old_error = worker.call_args.args
+        view.event_filter.current(2)
+        view.event_filter.event_generate("<<ComboboxSelected>>")
+        self._complete(worker)
+        self.assertIn(self.cancelled.title, view.summary_context.get())
+        old_result(old_task())
+        with patch("tkinter.messagebox.showerror") as show:
+            old_error(DatabaseOperationError("Lỗi của truy vấn trước"))
+            show.assert_not_called()
+        self.assertEqual(view.event_filter.current(), 2)
+        self.assertIn(self.cancelled.title, view.summary_context.get())
+
+    def test_buttons_follow_sponsorship_and_event_status(self) -> None:
+        view, _ = self._view()
+        received = replace(
+            self.item, status="received", received_at=self.item.created_at,
+        )
+        for item, editable, can_transition in (
+            (self.item, True, True),
+            (received, True, False),
+            (replace(self.item, status="cancelled"), True, False),
+            (replace(self.item, event_id=self.cancelled.event_id),
+             False, False),
+        ):
+            with self.subTest(status=item.status, event_id=item.event_id):
+                view._render_sponsorships([item])
+                view.sponsorship_tree.selection_set(str(item.sponsorship_id))
+                view._sync_actions()
+                self.assertTrue(
+                    view.detail_sponsorship_button.instate(["!disabled"]),
+                )
+                self.assertEqual(
+                    view.edit_sponsorship_button.instate(["!disabled"]),
+                    editable,
+                )
+                for button in (
+                    view.receive_button, view.cancel_button,
+                    view.delete_sponsorship_button,
+                ):
+                    self.assertEqual(
+                        button.instate(["!disabled"]), can_transition,
+                    )
+        view.sponsor_tree.selection_set("2")
+        view._sync_actions()
+        self.assertEqual(
+            view.toggle_sponsor_button.cget("text"), "Kích hoạt lại",
+        )
+
+    def test_sponsor_form_validates_and_sends_create_and_update(self) -> None:
+        worker = self._jobs("sponsorship_dialog")
+        new = SponsorDialog(self.root, self.sponsors, Mock())
+        self.addCleanup(self._destroy_dialog, new)
+        new.save_button.invoke()
+        self.assertIn("tên nhà tài trợ", new._error.cget("text"))
+        self._enter(new.name_entry, "x" * 151)
+        new.save_button.invoke()
+        self.assertIn("150 ký tự", new._error.cget("text"))
+        self._enter(new.name_entry, " Nhà tài trợ ")
+        self._enter(new.email_entry, "sai")
+        new.save_button.invoke()
+        self.assertIn("tên@miền", new._error.cget("text"))
+        worker.assert_not_called()
+        self._enter(new.email_entry, "an@example.invalid")
+        new.save_button.invoke()
+        self._complete(worker)
+        self.sponsors.create_sponsor.assert_called_once_with(SponsorInput(
+            "Nhà tài trợ", email="an@example.invalid",
+        ))
+        edit = SponsorDialog(self.root, self.sponsors, Mock(), self.inactive)
+        self.addCleanup(self._destroy_dialog, edit)
+        self.assertEqual(edit.address_entry.get(), self.inactive.address)
+        self.assertFalse(edit.active.get())
+        self._enter(edit.phone_entry, "+84 999")
+        edit.save_button.invoke()
+        self._complete(worker)
+        key, payload = self.sponsors.update_sponsor.call_args.args
+        self.assertEqual(key, self.inactive.sponsor_id)
+        self.assertEqual(payload.phone, "+84 999")
+        self.assertFalse(payload.is_active)
+
+    def test_create_filters_choices_and_validates_exact_decimal(self) -> None:
+        worker = self._jobs("sponsorship_dialog")
+        dialog = self._dialog()
+        self.assertEqual(len(dialog.event_combo.cget("values")), 1)
+        self.assertEqual(len(dialog.sponsor_combo.cget("values")), 1)
+        dialog.save_button.invoke()
+        self.assertIn(
+            "chọn sự kiện và nhà tài trợ", dialog._error.cget("text"),
+        )
+        dialog.event_combo.current(0)
+        dialog.sponsor_combo.current(0)
+        for amount in ("0", "-1", "123,45", "1.234", "10000000000000.00"):
+            with self.subTest(amount=amount):
+                self._enter(dialog.amount_entry, amount)
+                dialog.save_button.invoke()
+                worker.assert_not_called()
+                self.assertTrue(dialog._error.cget("text"))
+        self._enter(dialog.amount_entry, "1,000.10")
+        dialog.benefits_text.insert("1.0", "Logo")
+        dialog.save_button.invoke()
+        self._complete(worker)
+        self.sponsorships.create_sponsorship.assert_called_once_with(
+            SponsorshipInput(1, 1, Decimal("1000.10"), benefits="Logo"),
+        )
+
+    def test_terminal_fields_are_locked_and_keep_inactive_sponsor(self) -> None:
+        worker = self._jobs("sponsorship_dialog")
+        for status in ("received", "cancelled"):
+            with self.subTest(status=status):
+                item = replace(
+                    self.item, sponsor_id=self.inactive.sponsor_id,
+                    status=status,
+                    received_at=(
+                        self.item.created_at if status == "received" else None
+                    ),
+                )
+                dialog = self._dialog(item=item)
+                self.assertTrue(dialog.event_combo.instate(["disabled"]))
+                self.assertTrue(dialog.sponsor_combo.instate(["disabled"]))
+                self.assertTrue(dialog.amount_entry.instate(["readonly"]))
+                self.assertTrue(dialog.received_entry.instate(["readonly"]))
+                self.assertIn(self.inactive.name, dialog.sponsor_combo.get())
+                self.assertNotIn(
+                    self.other_inactive.name,
+                    str(dialog.sponsor_combo.cget("values")),
+                )
+                dialog.notes_text.delete("1.0", tk.END)
+                dialog.notes_text.insert("1.0", "Đã đối soát")
+                dialog.save_button.invoke()
+                self._complete(worker)
+                self.sponsorships.update_sponsorship.assert_called_with(
+                    item.sponsorship_id, SponsorshipInput(
+                        item.event_id, item.sponsor_id, item.amount,
+                        item.status,
+                        item.benefits, item.received_at, "Đã đối soát",
+                    ),
+                )
+        pledged = self._dialog(
+            item=replace(self.item, sponsor_id=self.inactive.sponsor_id),
+        )
+        self.assertIn("đã ngừng hoạt động", pledged.sponsor_combo.get())
+        self.assertTrue(
+            pledged.sponsor_combo.instate(["readonly", "!disabled"]),
+        )
+
+    def test_receive_form_validates_date_and_confirms(self) -> None:
+        worker = self._jobs("sponsorship_dialog")
+        dialog = self._dialog(item=self.item, receive=True)
+        self.assertEqual(dialog.save_button.cget("text"), "Xác nhận đã nhận")
+        self._enter(dialog.received_entry, "2030-02-30 08:00:00")
+        dialog.save_button.invoke()
+        worker.assert_not_called()
+        self.assertIn("YYYY-MM-DD", dialog._error.cget("text"))
+        self._enter(dialog.received_entry, "2030-05-20 09:10:11")
+        dialog.save_button.invoke()
+        self._complete(worker)
+        self.sponsorships.update_sponsorship.assert_called_once_with(
+            self.item.sponsorship_id, SponsorshipInput(
+                1, 1, Decimal("0.10"), "received", "In logo",
+                datetime(2030, 5, 20, 9, 10, 11), "Đã liên hệ",
+            ),
+        )
+
+    def test_pending_save_guards_repeat_and_keeps_form_on_error(self) -> None:
+        worker = self._jobs("sponsorship_dialog")
+        dialog = self._dialog(event_id=1, sponsor_id=1)
+        self._enter(dialog.amount_entry, "20.50")
+        dialog.save_button.invoke()
+        dialog.save_button.invoke()
+        event = SimpleNamespace(widget=dialog.amount_entry)
+        dialog._enter(event, dialog._submit)
+        dialog._close()
+        dialog.tk.call(dialog.protocol("WM_DELETE_WINDOW"))
+        self.assertTrue(dialog.winfo_exists())
+        worker.assert_called_once()
+        worker.call_args.args[3](SponsorshipDuplicateError("Cặp đã tồn tại"))
+        self.assertIn("đã tồn tại", dialog._error.cget("text"))
+        self.assertEqual(dialog.amount_entry.get(), "20.50")
+        self.assertTrue(dialog.save_button.instate(["!disabled"]))
+        dialog.save_button.invoke()
+        worker.call_args.args[3](RuntimeError("SELECT token host=private"))
+        self.assertNotIn("private", dialog._error.cget("text"))
+        self.assertEqual(dialog.amount_entry.get(), "20.50")
+
+    def test_referenced_sponsor_delete_shows_history_guidance(self) -> None:
+        view, worker = self._view()
+        view.sponsor_tree.selection_set("1")
+        view._sync_actions()
+        self.sponsors.delete_sponsor.side_effect = SponsorInUseError(
+            "Nhà tài trợ đã có khoản tài trợ. "
+            "Có thể ngừng hoạt động để giữ lịch sử."
+        )
+        with patch(
+            "tkinter.messagebox.askyesno", return_value=False,
+        ) as confirm:
+            view.delete_sponsor_button.invoke()
+            self.assertEqual(worker.call_count, 2)
+            confirm.return_value = True
+            view.delete_sponsor_button.invoke()
+        _, task, _, failed = worker.call_args.args
+        with self.assertRaises(SponsorInUseError) as error:
+            task()
+        with patch("tkinter.messagebox.showerror") as show:
+            failed(error.exception)
+        self.sponsors.delete_sponsor.assert_called_once_with(1)
+        self.assertIn("ngừng hoạt động", show.call_args.args[1])
+        self.assertTrue(view.sponsor_tree.exists("1"))
+
+    def test_cancelled_event_dialog_exposes_no_write_action(self) -> None:
+        worker = self._jobs("sponsorship_dialog")
+        dialog = self._dialog(item=replace(
+            self.item, event_id=self.cancelled.event_id,
+        ))
+        self.assertIsNone(dialog.save_button)
+        self.assertTrue(dialog.amount_entry.instate(["readonly"]))
+        self.assertEqual(str(dialog.benefits_text.cget("state")), "disabled")
+        self.assertIn(self.cancelled.title, dialog.event_combo.get())
+        worker.assert_not_called()
