@@ -350,7 +350,7 @@ class RegistrationDialog(tk.Toplevel):
                 self._show_error("Không thể lưu đăng ký. Hãy thử lại.")
             self._on_event_selected()
 
-        run_async(self, task, on_success, on_error)
+        run_async(self, task, on_success, on_error, track_write=True)
 
     def _set_loading(self, loading: bool) -> None:
         combo_state = "disabled" if loading else "readonly"

@@ -77,11 +77,12 @@ def _require_event(event: Event | None) -> Event:
     return event
 
 
+SEND_WINDOW_MESSAGE = "Chỉ được gửi trước giờ bắt đầu của sự kiện đã lên lịch."
+
+
 def _require_send_window(event: Event, now: datetime) -> None:
     if event.status != "scheduled" or now >= event.start_at:
-        raise EmailEligibilityError(
-            "Chỉ được gửi trước giờ bắt đầu của sự kiện đã lên lịch."
-        )
+        raise EmailEligibilityError(SEND_WINDOW_MESSAGE)
 
 
 class EmailService:
@@ -235,9 +236,15 @@ class EmailService:
                     "Đã gửi hoặc đang chờ đối soát email cùng loại "
                     "cho người này trong sự kiện."
                 )
+            _require_send_window(event, self._clock())
             log_id = logs.create_pending(
                 event_id, attendee_id, email_type, attendee.email,
                 content.subject,
+            )
+        if self._clock() >= event.start_at:
+            return self._finish_delivery(
+                attendee_id, log_id, accepted=False,
+                failure_message=SEND_WINDOW_MESSAGE,
             )
         return self._deliver(
             sender, attendee_id, log_id, attendee.email, content,
@@ -259,9 +266,17 @@ class EmailService:
                 f"{outcome.value} Không gửi lại khi chưa đối soát.",
             )
 
-        accepted = outcome is SMTPResult.ACCEPTED
+        return self._finish_delivery(
+            attendee_id, log_id, accepted=outcome is SMTPResult.ACCEPTED,
+            failure_message=outcome.value,
+        )
+
+    def _finish_delivery(
+        self, attendee_id: int, log_id: int, *, accepted: bool,
+        failure_message: str,
+    ) -> EmailSendResult:
         status = "sent" if accepted else "failed"
-        message = None if accepted else outcome.value
+        message = None if accepted else failure_message
         try:
             with self._database.transaction() as connection:
                 logs = EmailLogRepository(connection)
@@ -272,7 +287,7 @@ class EmailService:
         except DatabaseError:
             updated = False
         if not updated:
-            detail = "SMTP đã chấp nhận thư." if accepted else outcome.value
+            detail = "SMTP đã chấp nhận thư." if accepted else failure_message
             message = (
                 f"{detail} Chưa xác nhận cập nhật lịch sử. "
                 "Không gửi lại khi chưa đối soát."

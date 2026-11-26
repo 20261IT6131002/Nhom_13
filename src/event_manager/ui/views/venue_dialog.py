@@ -302,7 +302,7 @@ class VenueDialog(tk.Toplevel):
             else:
                 self._show_error(f"Đã xảy ra lỗi: {exc}")
 
-        run_async(self, task, on_success, on_error)
+        run_async(self, task, on_success, on_error, track_write=True)
 
     def _set_loading(self, loading: bool) -> None:
         """Bật/tắt trạng thái xử lý trên nút bấm."""

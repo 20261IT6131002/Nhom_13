@@ -888,7 +888,7 @@ class ExpenseView(ttk.Frame):
             else:
                 messagebox.showerror("Lỗi hệ thống", "Vui lòng thử lại.", parent=self)
 
-        run_async(self, task, on_success, on_error)
+        run_async(self, task, on_success, on_error, track_write=True)
 
     # =========================================================================
     # DANH MỤC CHI PHÍ (CATEGORIES LOGIC)
@@ -1106,7 +1106,7 @@ class ExpenseView(ttk.Frame):
             else:
                 messagebox.showerror("Lỗi hệ thống", "Vui lòng thử lại.", parent=self)
 
-        run_async(self, task, on_success, on_error)
+        run_async(self, task, on_success, on_error, track_write=True)
 
     def _on_delete_category(self) -> None:
         if (
@@ -1161,4 +1161,4 @@ class ExpenseView(ttk.Frame):
             else:
                 messagebox.showerror("Lỗi hệ thống", "Vui lòng thử lại.", parent=self)
 
-        run_async(self, task, on_success, on_error)
+        run_async(self, task, on_success, on_error, track_write=True)

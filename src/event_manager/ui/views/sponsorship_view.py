@@ -613,7 +613,7 @@ class SponsorshipView(ttk.Frame):
             self._sync_actions()
             self._show_error(error, operation)
 
-        run_async(self, task, saved, failed)
+        run_async(self, task, saved, failed, track_write=True)
 
     def _toggle_sponsor(self) -> None:
         service = self._sponsors

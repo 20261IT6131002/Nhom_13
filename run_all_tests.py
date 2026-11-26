@@ -3,13 +3,11 @@
 import argparse
 import json
 from pathlib import Path
-import smtplib
 import subprocess
 import sys
 from time import monotonic
 from typing import Sequence
 import unittest
-from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parent
@@ -128,17 +126,9 @@ def run_suite(group: str) -> int:
     from event_manager.config import ConfigurationError
     from event_manager.database import DatabaseError
     from mysql_support import TestDatabaseSafetyError
+    from smtp_safety import SMTP_BLOCKED, block_real_smtp
 
-    blocked = "Đã chặn SMTP thật trong bộ kiểm thử."
-    with (
-        patch.object(
-            smtplib.SMTP, "connect", side_effect=AssertionError(blocked),
-        ) as smtp_connect,
-        patch(
-            "event_manager.smtp_sender.load_dotenv",
-            side_effect=AssertionError(blocked),
-        ) as smtp_config,
-    ):
+    with block_real_smtp() as smtp_attempted:
         try:
             suite = load_suite(group)
         except (
@@ -152,8 +142,8 @@ def run_suite(group: str) -> int:
         ).run(suite)
     counts = result.counts()
     print(RESULT_PREFIX + json.dumps(counts))
-    if smtp_connect.called or smtp_config.called:
-        print(blocked, file=sys.stderr)
+    if smtp_attempted():
+        print(SMTP_BLOCKED, file=sys.stderr)
         return 1
     if expected and result.passed == expected and not any(counts[1:]):
         return 0

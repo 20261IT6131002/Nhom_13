@@ -12,7 +12,6 @@ from event_manager.dashboard import (
     DashboardFilter,
     DashboardOverview,
     DashboardValidationError,
-    EmailStats,
     EventReport,
     FinancialTotals,
     RegistrationStats,

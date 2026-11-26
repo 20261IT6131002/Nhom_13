@@ -471,4 +471,4 @@ class AttendeeView(ttk.Frame):
             self._is_loading = False
             self.refresh()
 
-        run_async(self, task, on_success, on_error)
+        run_async(self, task, on_success, on_error, track_write=True)

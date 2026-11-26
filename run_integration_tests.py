@@ -8,6 +8,7 @@ import unittest
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
+sys.path.insert(0, str(PROJECT_ROOT / "tests"))
 sys.path.insert(0, str(PROJECT_ROOT / "tests/integration"))
 
 from event_manager.config import ConfigurationError  # noqa: E402
@@ -17,6 +18,7 @@ from mysql_support import (  # noqa: E402
     TestDatabaseSafetyError,
     load_test_config,
 )
+from smtp_safety import SMTP_BLOCKED, block_real_smtp  # noqa: E402
 from test_attendees_mysql import AttendeeIntegrationTests  # noqa: E402
 from test_dashboard_mysql import DashboardIntegrationTests  # noqa: E402
 from test_email_mysql import EmailIntegrationTests  # noqa: E402
@@ -60,11 +62,15 @@ def main() -> int:
     for case in cases:
         case.database = database
     try:
-        suite = unittest.TestSuite(
-            unittest.defaultTestLoader.loadTestsFromTestCase(case)
-            for case in cases
-        )
-        result = unittest.TextTestRunner(verbosity=2).run(suite)
+        with block_real_smtp() as smtp_attempted:
+            suite = unittest.TestSuite(
+                unittest.defaultTestLoader.loadTestsFromTestCase(case)
+                for case in cases
+            )
+            result = unittest.TextTestRunner(verbosity=2).run(suite)
+        if smtp_attempted():
+            print(SMTP_BLOCKED, file=sys.stderr)
+            return 1
         return 0 if result.wasSuccessful() else 1
     finally:
         for case in cases:

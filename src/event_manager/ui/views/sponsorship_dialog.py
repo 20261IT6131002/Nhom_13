@@ -223,7 +223,7 @@ class _RecordDialog(tk.Toplevel):
                 widget.configure(state=state)
             self._error.configure(text=error_message(error, "Không thể lưu"))
 
-        run_async(self, task, saved, failed)
+        run_async(self, task, saved, failed, track_write=True)
 
 
 class SponsorDialog(_RecordDialog):

@@ -168,6 +168,78 @@ class RegistrationWidgetTests(RegistrationGuiCase):
         self.assertEqual(self.error.call_count, 2)
         self.assertEqual(self.row_ids(), [self.saved.registration_id])
 
+    def test_partial_errors_preserve_rows_and_retry_independently(self) -> None:
+        self.service.list_registrations.return_value = [self.saved]
+        self.service.count_checked_in.return_value = 0
+        self.open_view()
+        self.wait_for_list()
+        sources = (
+            (self.service.count_checked_in, "số check-in"),
+            (self.events.list_events, "tên sự kiện"),
+            (self.attendees.list_attendees, "tên người tham dự"),
+        )
+        for fail_indices in ((0,), (1,), (2,), (0, 1, 2), (1,), ()):
+            with self.subTest(failures=fail_indices):
+                for index, (query, _) in enumerate(sources):
+                    query.side_effect = (
+                        DatabaseOperationError(PRIVATE)
+                        if index in fail_indices else None
+                    )
+                if self.view._event_combo.get().startswith("[3]"):
+                    self.view._btn_search.invoke()
+                else:
+                    choose_id(self.view._event_combo, 3)
+                self.wait_for_list()
+                self.assertEqual(self.row_ids(), [self.saved.registration_id])
+                summary = self.view._count_label.cget("text")
+                self.assert_safe_error(summary)
+                for index, (_, label) in enumerate(sources):
+                    self.assertEqual(label in summary, index in fail_indices)
+                self.assertEqual("Đã check-in: 0 người" in summary,
+                                 0 not in fail_indices)
+                values = self.view._tree.item(str(self.saved.registration_id),
+                                              "values")
+                self.assertEqual(values[1], "Sự kiện #3" if 1 in fail_indices
+                                 else self.event.title)
+                self.assertEqual(values[2], "Người tham dự #7"
+                                 if 2 in fail_indices else self.person.full_name)
+        self.view._btn_refresh.invoke()
+        self.wait_for_list()
+        self.assertNotIn("Chưa tải được", self.view._count_label.cget("text"))
+        self.error.assert_not_called()
+
+    def test_outdated_partial_error_cannot_replace_new_selection(self) -> None:
+        entered, release, finished = (ThreadEvent() for _ in range(3))
+        self.addCleanup(release.set)
+        self.service.list_registrations.return_value = [self.saved]
+        self.open_view()
+        self.wait_for_list()
+
+        def slow_count(event_id: int) -> int:
+            self.assertEqual(event_id, self.event.event_id)
+            entered.set()
+            try:
+                if not release.wait(timeout=5):
+                    raise TimeoutError("Chưa mở khóa truy vấn check-in.")
+                raise DatabaseOperationError(PRIVATE)
+            finally:
+                finished.set()
+
+        self.service.count_checked_in.side_effect = slow_count
+        choose_id(self.view._event_combo, self.event.event_id)
+        self.wait_for(entered.is_set, "truy vấn check-in cũ bắt đầu")
+        self.service.list_registrations.return_value = []
+        self.view._btn_refresh.invoke()
+        self.wait_for_list()
+        self.assertEqual(self.row_ids(), [])
+        release.set()
+        self.wait_for(finished.is_set, "truy vấn cũ kết thúc")
+        self.wait_for(lambda: not self.root.tk.call("after", "info"),
+                      "callback cũ đã được xử lý")
+        self.assertEqual(self.row_ids(), [])
+        self.assertNotIn("số check-in", self.view._count_label.cget("text"))
+        self.error.assert_not_called()
+
     def test_save_blocks_repeat_and_close_then_allows_retry(self) -> None:
         entered = ThreadEvent()
         release = ThreadEvent()

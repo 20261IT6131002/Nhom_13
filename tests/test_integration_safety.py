@@ -1,5 +1,7 @@
 """Kiểm thử chặn database sai bằng mock, không kết nối MySQL."""
 
+import smtplib
+
 import io
 import os
 from pathlib import Path
@@ -284,3 +286,30 @@ class IntegrationRunnerTests(unittest.TestCase):
                 self.assertIsNone(
                     integration_tests.VenueIntegrationTests.database
                 )
+
+    def test_run_blocks_config_and_smtp_before_io_even_if_error_caught(self):
+        from event_manager.smtp_sender import load_smtp_config
+
+        for attempt in (
+            lambda: load_smtp_config(),
+            lambda: smtplib.SMTP("smtp.example.invalid"),
+            lambda: smtplib.SMTP_SSL("smtp.example.invalid"),
+        ):
+            with self.subTest(attempt=attempt):
+                def run_suite(_suite):
+                    try:
+                        attempt()
+                    except (AssertionError, OSError):
+                        pass
+                    return self.test_runner.return_value.run.return_value
+
+                self.test_runner.return_value.run.side_effect = run_suite
+                with (
+                    patch("event_manager.smtp_sender.load_dotenv",
+                          side_effect=OSError) as dotenv,
+                    patch("socket.create_connection",
+                          side_effect=OSError) as socket_connect,
+                ):
+                    self.assertEqual(self.run_main("--run"), 1)
+                dotenv.assert_not_called()
+                socket_connect.assert_not_called()

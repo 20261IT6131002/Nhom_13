@@ -13,7 +13,7 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 from event_manager.database import DatabaseUnavailableError
-from event_manager.event import Event, EventInput
+from event_manager.event import Event, EventInput, EventValidationError
 from event_manager.event_service import EventService
 from event_manager.ui.main_window import MainWindow
 from event_manager.ui.views.event_dialog import (
@@ -30,6 +30,7 @@ from tk_support import TkGuiCase, enter_text
 
 START = datetime(2030, 3, 15, 9, 0, 15)
 END = datetime(2030, 3, 15, 10, 0, 30)
+PRIVATE = "SELECT * FROM events; host=test.invalid; token=example"
 Dialog = TypeVar("Dialog", bound=tk.Toplevel)
 
 
@@ -159,14 +160,16 @@ class EventWidgetTests(EventGuiCase):
 
     def test_list_database_error_recovers_after_refresh(self) -> None:
         self.service.list_events.side_effect = [
-            DatabaseUnavailableError("MySQL chưa sẵn sàng."),
+            DatabaseUnavailableError(PRIVATE),
             [self.saved],
         ]
         self.open_events(self.service, self.venues)
         self.error.assert_called_once()
         title, message = self.error.call_args.args
         self.assertEqual(title, "Lỗi cơ sở dữ liệu")
-        self.assertIn("MySQL chưa sẵn sàng", message)
+        self.assertEqual(
+            message, "Không thể tải danh sách sự kiện. Hãy thử lại.",
+        )
         self.assertIn("Lỗi kết nối", self.view._count_label.cget("text"))
         self.assertEqual(self.titles(), [])
 
@@ -186,7 +189,7 @@ class EventWidgetTests(EventGuiCase):
                 started.set()
                 if not release.wait(timeout=5):
                     raise TimeoutError("Test chưa mở khóa worker lưu sự kiện.")
-                raise DatabaseUnavailableError("Mất kết nối khi lưu.")
+                raise DatabaseUnavailableError(PRIVATE)
             self.service.list_events.return_value = [self.saved]
             return self.saved
 
@@ -217,7 +220,8 @@ class EventWidgetTests(EventGuiCase):
         )
         self.assertEqual(self.service.create_event.call_count, 1)
         self.assertTrue(dialog.winfo_exists())
-        self.assertIn("Mất kết nối khi lưu", dialog._error_label.cget("text"))
+        self.assertEqual(dialog._error_label.cget("text"),
+                         "Không thể lưu sự kiện. Hãy thử lại.")
 
         dialog._btn_save.invoke()
         self.wait_for_save(dialog)
@@ -226,6 +230,98 @@ class EventWidgetTests(EventGuiCase):
             EventInput(2, self.saved.title, START, END), status="draft",
         )
         self.assertEqual(self.titles(), [self.saved.title])
+
+    def test_unexpected_list_and_delete_errors_are_safe_and_recover(self) -> None:
+        self.service.list_events.side_effect = [
+            RuntimeError(PRIVATE), [self.saved], [self.saved], [],
+        ]
+        self.service.delete_event.side_effect = [RuntimeError(PRIVATE), None]
+        self.open_events(self.service, self.venues)
+        self.assertEqual(self.error.call_args.args[:2], (
+            "Lỗi hệ thống", "Không thể tải danh sách sự kiện. Hãy thử lại.",
+        ))
+        self.view._btn_refresh.invoke()
+        self.wait_for_list()
+        self.select(self.saved.event_id)
+        self.view._btn_delete.invoke()
+        self.wait_for_list()
+        self.assertEqual(self.error.call_args.args[:2], (
+            "Lỗi hệ thống", "Không thể xóa sự kiện. Hãy thử lại.",
+        ))
+        self.assertEqual(self.titles(), [self.saved.title])
+        self.info.assert_not_called()
+        self.select(self.saved.event_id)
+        self.view._btn_delete.invoke()
+        self.wait_for_list()
+        self.assertEqual(self.titles(), [])
+        self.assertEqual(self.service.delete_event.call_count, 2)
+
+    def test_unexpected_save_error_preserves_form_and_allows_retry(self) -> None:
+        self.service.create_event.side_effect = [
+            RuntimeError(PRIVATE),
+            EventValidationError("Tên sự kiện không hợp lệ."),
+            self.saved,
+        ]
+        self.open_events(self.service, self.venues)
+        dialog = self.open_dialog(self.view._btn_add, EventDialog)
+        self.fill_form(dialog, self.saved.title, self.venue.name)
+        values = tuple(widget.get() for widget in (
+            dialog._title_entry, dialog._venue_combo,
+            dialog._start_at_entry, dialog._end_at_entry,
+        ))
+        for expected in (
+            "Không thể lưu sự kiện. Hãy thử lại.",
+            "Tên sự kiện không hợp lệ.",
+        ):
+            dialog._btn_save.invoke()
+            self.wait_for(lambda: dialog._btn_save.instate(["!disabled"]),
+                          "hoàn tất lần lưu lỗi")
+            self.assertEqual(dialog._error_label.cget("text"), expected)
+            self.assertEqual(values, tuple(widget.get() for widget in (
+                dialog._title_entry, dialog._venue_combo,
+                dialog._start_at_entry, dialog._end_at_entry,
+            )))
+            self.info.assert_not_called()
+        self.service.list_events.return_value = [self.saved]
+        dialog._btn_save.invoke()
+        self.wait_for_save(dialog)
+        self.assertEqual(self.titles(), [self.saved.title])
+
+    def test_unexpected_status_error_keeps_selection_for_retry(self) -> None:
+        self.service.list_events.return_value = [self.saved]
+        self.service.set_status.side_effect = [RuntimeError(PRIVATE), self.saved]
+        self.open_events(self.service, self.venues)
+        self.select(self.saved.event_id)
+        dialog = self.open_dialog(self.view._btn_status, EventStatusDialog)
+        choose(dialog._combo, "Đã lên lịch")
+        dialog._btn_confirm.invoke()
+        self.wait_for(lambda: dialog._btn_confirm.instate(["!disabled"]),
+                      "hoàn tất lần đổi trạng thái lỗi")
+        self.assertEqual(dialog._error_label.cget("text"),
+                         "Không thể cập nhật trạng thái. Hãy thử lại.")
+        self.assertEqual(dialog._combo.get(), "Đã lên lịch")
+        self.info.assert_not_called()
+        dialog._btn_confirm.invoke()
+        self.wait_for_save(dialog)
+        self.assertEqual(self.service.set_status.call_count, 2)
+
+    def test_venue_lookup_error_does_not_offer_replacement(self) -> None:
+        self.service.list_events.return_value = [self.saved]
+        alternative = Venue(
+            9, "Địa điểm khác", "Hà Nội", 20, None, None, True, START, START,
+        )
+        self.venues.list_venues.return_value = [alternative]
+        self.venues.get_venue.side_effect = RuntimeError(PRIVATE)
+        self.open_events(self.service, self.venues)
+        self.select(self.saved.event_id)
+        dialog = self.open_dialog(self.view._btn_edit, EventDialog)
+        self.wait_for(lambda: bool(dialog._error_label.cget("text"))
+                      or bool(dialog._venue_combo["values"]),
+                      "kết quả tra cứu địa điểm cũ")
+        self.assertEqual(dialog._error_label.cget("text"),
+                         "Không thể tải danh sách địa điểm. Hãy thử lại.")
+        self.assertFalse(dialog._venue_combo["values"])
+        self.service.update_event.assert_not_called()
 
 
 class EventMySQLGuiTests(EventGuiCase):

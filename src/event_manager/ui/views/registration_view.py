@@ -80,6 +80,9 @@ class RegistrationView(ttk.Frame):
         self._attendees_by_id: dict[int, Attendee] = {}
         self._selected_registration: Registration | None = None
         self._is_loading = False
+        self._load_request: tuple[int | None, int | None, str | None] | None = (
+            None
+        )
 
         # Biến lọc và đếm
         self._event_filter_var = tk.StringVar(value=FILTER_ALL_EVENTS)
@@ -365,23 +368,30 @@ class RegistrationView(ttk.Frame):
 
     def refresh(self) -> None:
         """Tải dữ liệu đăng ký cùng danh mục sự kiện và người tham dự trong luồng phụ."""
-        if self._registration_service is None or self._is_loading:
+        if self._registration_service is None or (
+            self._is_loading and self._load_request is None
+        ):
             return
-
-        self._is_loading = True
-        self._set_ui_busy(True)
-        self._count_var.set("Đang tải dữ liệu...")
 
         event_id = self._parse_filter_event_id()
         attendee_id = self._parse_filter_attendee_id()
         status_disp = self._status_filter_var.get()
         status = STATUS_MAP_FROM_DISPLAY.get(status_disp)
+        request = (event_id, attendee_id, status)
+        if request == self._load_request:
+            return
+
+        self._load_request = request
+        self._is_loading = True
+        self._set_ui_busy(True, allow_filtering=True)
+        self._count_var.set("Đang tải dữ liệu...")
 
         def task() -> tuple[
             list[Registration],
             dict[int, Event],
             dict[int, Attendee],
             int | None,
+            list[str],
         ]:
             assert self._registration_service is not None
             registrations = self._registration_service.list_registrations(
@@ -390,13 +400,14 @@ class RegistrationView(ttk.Frame):
                 status=status,
             )
 
+            unavailable = []
             events_map: dict[int, Event] = {}
             if self._event_service is not None:
                 try:
                     events = self._event_service.list_events()
                     events_map = {e.event_id: e for e in events}
                 except Exception:
-                    pass
+                    unavailable.append("tên sự kiện")
 
             attendees_map: dict[int, Attendee] = {}
             if self._attendee_service is not None:
@@ -404,16 +415,21 @@ class RegistrationView(ttk.Frame):
                     attendees = self._attendee_service.list_attendees()
                     attendees_map = {a.attendee_id: a for a in attendees}
                 except Exception:
-                    pass
+                    unavailable.append("tên người tham dự")
 
             checked_in_cnt: int | None = None
             if event_id is not None:
                 try:
-                    checked_in_cnt = self._registration_service.count_checked_in(event_id)
+                    checked_in_cnt = (
+                        self._registration_service.count_checked_in(event_id)
+                    )
                 except Exception:
-                    pass
+                    unavailable.append("số check-in")
 
-            return registrations, events_map, attendees_map, checked_in_cnt
+            return (
+                registrations, events_map, attendees_map, checked_in_cnt,
+                unavailable,
+            )
 
         def on_success(
             result: tuple[
@@ -421,19 +437,34 @@ class RegistrationView(ttk.Frame):
                 dict[int, Event],
                 dict[int, Attendee],
                 int | None,
+                list[str],
             ]
         ) -> None:
+            if self._load_request is not request:
+                return
+            self._load_request = None
             self._is_loading = False
             self._set_ui_busy(False)
-            registrations, events_map, attendees_map, checked_in_cnt = result
+            (
+                registrations, events_map, attendees_map, checked_in_cnt,
+                unavailable,
+            ) = result
             self._events_by_id = events_map
             self._attendees_by_id = attendees_map
 
             # Cập nhật danh sách trong combobox lọc nếu chưa có
             self._update_filter_combos()
             self._render_registrations(registrations, checked_in_cnt)
+            if unavailable:
+                self._count_var.set(
+                    f"{self._count_var.get()} · Chưa tải được "
+                    f"{', '.join(unavailable)}."
+                )
 
         def on_error(exc: Exception) -> None:
+            if self._load_request is not request:
+                return
+            self._load_request = None
             self._is_loading = False
             self._set_ui_busy(False)
             self._render_registrations([], None)
@@ -460,26 +491,38 @@ class RegistrationView(ttk.Frame):
         run_async(self, task, on_success, on_error)
 
     def _update_filter_combos(self) -> None:
-        curr_e = self._event_filter_var.get()
+        event_id = self._parse_filter_event_id()
         event_vals = [FILTER_ALL_EVENTS] + [
             f"[{e.event_id}] {e.title}" for e in self._events_by_id.values()
         ]
-        self._event_combo["values"] = event_vals
-        if curr_e in event_vals:
-            self._event_filter_var.set(curr_e)
-        elif not self._event_filter_var.get():
-            self._event_filter_var.set(FILTER_ALL_EVENTS)
+        self._set_filter_values(
+            self._event_combo, event_vals, event_id, "Sự kiện",
+        )
 
-        curr_a = self._attendee_filter_var.get()
+        attendee_id = self._parse_filter_attendee_id()
         att_vals = [FILTER_ALL_ATTENDEES] + [
             f"[{a.attendee_id}] {a.full_name} ({a.email})"
             for a in self._attendees_by_id.values()
         ]
-        self._attendee_combo["values"] = att_vals
-        if curr_a in att_vals:
-            self._attendee_filter_var.set(curr_a)
-        elif not self._attendee_filter_var.get():
-            self._attendee_filter_var.set(FILTER_ALL_ATTENDEES)
+        self._set_filter_values(
+            self._attendee_combo, att_vals, attendee_id, "Người tham dự",
+        )
+
+    @staticmethod
+    def _set_filter_values(
+        combo: ttk.Combobox, values: list[str], item_id: int | None, label: str,
+    ) -> None:
+        selected = values[0]
+        if item_id is not None:
+            prefix = f"[{item_id}] "
+            selected = next(
+                (value for value in values if value.startswith(prefix)),
+                f"{prefix}{label} #{item_id}",
+            )
+            if selected not in values:
+                values.append(selected)
+        combo["values"] = values
+        combo.set(selected)
 
     def _render_registrations(
         self, registrations: list[Registration], checked_in_cnt: int | None = None
@@ -570,13 +613,14 @@ class RegistrationView(ttk.Frame):
             self._btn_cancel.configure(state="disabled")
             self._btn_reactivate.configure(state="disabled")
 
-    def _set_ui_busy(self, busy: bool) -> None:
-        state = "disabled" if busy else "normal"
-        self._btn_add.configure(state=state)
+    def _set_ui_busy(self, busy: bool, *, allow_filtering: bool = False) -> None:
+        self._btn_add.configure(state="disabled" if busy else "normal")
+        filters_locked = busy and not allow_filtering
+        state = "disabled" if filters_locked else "normal"
         self._btn_search.configure(state=state)
         self._btn_refresh.configure(state=state)
         for combo in (self._event_combo, self._attendee_combo, self._status_combo):
-            combo.configure(state="disabled" if busy else "readonly")
+            combo.configure(state="disabled" if filters_locked else "readonly")
         if busy:
             self._btn_view.configure(state="disabled")
             self._btn_checkin.configure(state="disabled")
@@ -703,7 +747,7 @@ class RegistrationView(ttk.Frame):
                 )
             self._reload_after_action()
 
-        run_async(self, task, on_success, on_error)
+        run_async(self, task, on_success, on_error, track_write=True)
 
     def _on_cancel(self) -> None:
         """Hủy đăng ký của bản ghi đang chọn."""
@@ -765,7 +809,7 @@ class RegistrationView(ttk.Frame):
                 )
             self._reload_after_action()
 
-        run_async(self, task, on_success, on_error)
+        run_async(self, task, on_success, on_error, track_write=True)
 
     def _on_reactivate(self) -> None:
         """Kích hoạt lại đăng ký đã hủy."""
@@ -833,4 +877,4 @@ class RegistrationView(ttk.Frame):
                 )
             self._reload_after_action()
 
-        run_async(self, task, on_success, on_error)
+        run_async(self, task, on_success, on_error, track_write=True)

@@ -6,6 +6,26 @@ import queue
 import threading
 from typing import Any, Callable
 import tkinter as tk
+from tkinter import messagebox
+from weakref import WeakKeyDictionary
+
+
+_active_writes: WeakKeyDictionary[tk.Misc, set[threading.Thread]] = (
+    WeakKeyDictionary()
+)
+
+
+def request_window_close(root: tk.Tk) -> None:
+    """Giữ cửa sổ mở nếu thao tác ghi hoặc gửi vẫn đang chạy."""
+    if any(thread.is_alive() for thread in _active_writes.get(root, ())):
+        messagebox.showwarning(
+            "Tác vụ đang xử lý",
+            "Ứng dụng đang lưu dữ liệu hoặc gửi email. "
+            "Hãy chờ tác vụ kết thúc rồi đóng lại cửa sổ.",
+            parent=root,
+        )
+        return
+    root.destroy()
 
 
 def run_async(
@@ -14,6 +34,8 @@ def run_async(
     on_success: Callable[[Any], None],
     on_error: Callable[[Exception], None],
     poll_interval_ms: int = 40,
+    *,
+    track_write: bool = False,
 ) -> None:
     """Thực thi tác vụ trong worker thread và gọi callback trên Tkinter main thread.
 
@@ -57,5 +79,11 @@ def run_async(
 
     destroy_handler = widget.bind("<Destroy>", cancel_poll, add="+")
     thread = threading.Thread(target=worker, daemon=True)
+    if track_write:
+        root = widget._root()
+        active = {
+            other for other in _active_writes.get(root, ()) if other.is_alive()
+        }
+        _active_writes[root] = active | {thread}
     thread.start()
     pending_poll = widget.after(poll_interval_ms, poll_result)

@@ -76,6 +76,7 @@ transaction riêng.
 | --- | --- |
 | SMTP chấp nhận thư | `sent`, có `sent_at` theo giờ Việt Nam. Đây là xác nhận tiếp nhận từ máy chủ SMTP. |
 | SMTP từ chối rõ ràng, hoặc lỗi xảy ra trước khi gửi | `failed`, có thông báo an toàn. |
+| Hết hạn sau khi commit `pending`, trước khi gọi sender | Không gọi SMTP. Trả `failed`; nếu chưa xác nhận cập nhật lịch sử, dòng có thể còn `pending` và cần đối soát. |
 | Mất kết nối trong lúc gửi và chưa biết máy chủ đã nhận hay chưa | Giữ `pending` để yêu cầu đối soát. |
 | Kết quả SMTP đã biết nhưng không xác nhận được cập nhật MySQL | Trả kết quả SMTP kèm trạng thái cập nhật lịch sử chưa xác nhận. Dòng có thể còn `pending`. |
 
@@ -90,6 +91,11 @@ cột mã thư của nhà cung cấp, nội dung thư hoặc mã nhóm gửi. My
 cam kết độc lập nên không thể bảo đảm mỗi email được gửi đúng một lần.
 Nếu kết quả chưa rõ, cần đối chiếu log SMTP trước khi xử lý tiếp.
 Điều kiện sự kiện, đăng ký và địa chỉ được kiểm tra khi tạo `pending`.
+Service kiểm tra lại mốc bắt đầu ngay trước khi tạo `pending` và sau khi
+transaction đã đóng, trước khi gọi sender. Nếu hết hạn ở bước đầu thì không
+tạo lịch sử. Gửi nhóm trả `not_sent` cho người bị chặn ở bước này. Khi việc
+gửi đã bắt đầu trước thời hạn, SMTP vẫn có thể tiếp nhận thư sau mốc bắt
+đầu. Ứng dụng không thể thu hồi thư hoặc bảo đảm giao thư trước mốc đó.
 Nếu dữ liệu thay đổi sau commit đó, thư đang gửi dùng địa chỉ đã ghi và
 không thể thu hồi từ MySQL.
 

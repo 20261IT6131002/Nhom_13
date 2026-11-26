@@ -558,4 +558,5 @@ class EmailView(ttk.Frame):
             self,
             lambda: service.send_batch(event_id, ids, email_type, content),
             completed, failed,
+            track_write=True,
         )

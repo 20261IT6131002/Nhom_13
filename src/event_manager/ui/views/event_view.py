@@ -12,7 +12,6 @@ from event_manager.event import (
     Event,
     EventError,
     EventInUseError,
-    EventNotFoundError,
     EventStatus,
 )
 from event_manager.event_service import EventService
@@ -332,7 +331,7 @@ class EventView(ttk.Frame):
             else STATUS_FROM_DISPLAY.get(filter_selection)
         )
 
-        def task() -> tuple[list[Event], dict[int, Venue]]:
+        def task() -> tuple[list[Event], dict[int, Venue] | None]:
             assert self._event_service is not None
             events = self._event_service.list_events(
                 search=search_text, status=status_filter
@@ -343,15 +342,21 @@ class EventView(ttk.Frame):
                     all_venues = self._venue_service.list_venues()
                     venues_map = {v.venue_id: v for v in all_venues}
                 except Exception:
-                    pass
+                    return events, None
             return events, venues_map
 
-        def on_success(result: tuple[list[Event], dict[int, Venue]]) -> None:
+        def on_success(
+            result: tuple[list[Event], dict[int, Venue] | None],
+        ) -> None:
             self._is_loading = False
             self._set_ui_busy(False)
             events, venues_map = result
-            self._venues_by_id = venues_map
+            self._venues_by_id = venues_map or {}
             self._render_events(events)
+            if venues_map is None:
+                self._count_var.set(
+                    f"{self._count_var.get()} · Chưa tải được tên địa điểm."
+                )
 
         def on_error(exc: Exception) -> None:
             self._is_loading = False
@@ -361,7 +366,7 @@ class EventView(ttk.Frame):
             if isinstance(exc, DatabaseError):
                 messagebox.showerror(
                     "Lỗi cơ sở dữ liệu",
-                    f"Không thể tải danh sách sự kiện:\n{exc}",
+                    "Không thể tải danh sách sự kiện. Hãy thử lại.",
                     parent=self,
                 )
             elif isinstance(exc, (EventError, VenueError)):
@@ -373,7 +378,7 @@ class EventView(ttk.Frame):
             else:
                 messagebox.showerror(
                     "Lỗi hệ thống",
-                    f"Đã xảy ra lỗi không mong muốn:\n{exc}",
+                    "Không thể tải danh sách sự kiện. Hãy thử lại.",
                     parent=self,
                 )
 
@@ -620,18 +625,24 @@ class EventView(ttk.Frame):
                     str(exc),
                     parent=self,
                 )
-            elif isinstance(exc, (EventNotFoundError, EventError, DatabaseError)):
+            elif isinstance(exc, EventError):
                 messagebox.showerror(
                     "Lỗi thao tác",
                     f"Không thể xóa sự kiện:\n{exc}",
                     parent=self,
                 )
+            elif isinstance(exc, DatabaseError):
+                messagebox.showerror(
+                    "Lỗi cơ sở dữ liệu",
+                    "Không thể xóa sự kiện. Hãy thử lại.",
+                    parent=self,
+                )
             else:
                 messagebox.showerror(
                     "Lỗi hệ thống",
-                    f"Đã xảy ra lỗi:\n{exc}",
+                    "Không thể xóa sự kiện. Hãy thử lại.",
                     parent=self,
                 )
             self.refresh()
 
-        run_async(self, task, on_success, on_error)
+        run_async(self, task, on_success, on_error, track_write=True)

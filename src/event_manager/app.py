@@ -17,6 +17,7 @@ from event_manager.expense_service import (
 from event_manager.registration_service import RegistrationService
 from event_manager.sponsorship_service import SponsorshipService, SponsorService
 from event_manager.ui.main_window import MainWindow
+from event_manager.ui.worker import request_window_close
 from event_manager.venue_service import VenueService
 
 
@@ -75,6 +76,7 @@ def main() -> int:
         service_error=service_error,
     )
     main_window.pack(fill=tk.BOTH, expand=True)
+    root.protocol("WM_DELETE_WINDOW", lambda: request_window_close(root))
 
     root.mainloop()
     return 0

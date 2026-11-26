@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import tkinter as tk
 from tkinter import ttk, messagebox
 from typing import Callable, Final
@@ -276,7 +275,7 @@ class AttendeeDialog(tk.Toplevel):
             else:
                 self._show_error("Không thể lưu người tham dự. Hãy thử lại.")
 
-        run_async(self, task, on_success, on_error)
+        run_async(self, task, on_success, on_error, track_write=True)
 
     def _set_loading(self, loading: bool) -> None:
         if loading:

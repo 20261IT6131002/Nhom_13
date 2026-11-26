@@ -516,7 +516,7 @@ class VenueView(ttk.Frame):
                 )
             self.refresh()
 
-        run_async(self, task, on_success, on_error)
+        run_async(self, task, on_success, on_error, track_write=True)
 
     def _on_delete(self) -> None:
         """Xóa địa điểm sau khi người dùng xác nhận."""
@@ -572,4 +572,4 @@ class VenueView(ttk.Frame):
                 )
             self.refresh()
 
-        run_async(self, task, on_success, on_error)
+        run_async(self, task, on_success, on_error, track_write=True)

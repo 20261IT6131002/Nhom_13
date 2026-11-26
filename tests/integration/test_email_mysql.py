@@ -1,14 +1,15 @@
 """Kiểm thử lịch sử email trên MySQL test và SMTP giả."""
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
-from datetime import datetime
+from contextlib import closing, contextmanager
+from datetime import datetime, timedelta
 from threading import Event as ThreadEvent
 from unittest.mock import Mock, patch
 import unittest
 from uuid import uuid4
 
 from event_manager.attendee import Attendee, AttendeeInput, AttendeeInUseError
+from event_manager.attendee_repository import AttendeeRepository
 from event_manager.attendee_service import AttendeeService
 from event_manager.database import DatabaseOperationError
 from event_manager.email_log import (
@@ -103,6 +104,154 @@ class EmailIntegrationTests(unittest.TestCase):
         return self.attendees.create_attendee(AttendeeInput(
             self.prefix + suffix, self.prefix + suffix + "@example.invalid",
         ))
+
+    def test_send_deadline_is_exclusive(self) -> None:
+        event = self.event()
+        before, at_start, after = (
+            self.attendee(suffix) for suffix in ("before", "at", "after")
+        )
+        now = START - timedelta(seconds=1)
+        service = EmailService(self.database, self.sender, clock=lambda: now)
+        for attendee, time, expected in (
+            (before, now, "sent"),
+            (at_start, START, "not_sent"),
+            (after, START + timedelta(seconds=1), "not_sent"),
+        ):
+            with self.subTest(time=time):
+                now = time
+                result, = service.send_batch(
+                    event.event_id, [attendee.attendee_id], "invitation",
+                    CONTENT,
+                )
+                self.assertEqual(result.status, expected)
+                self.assertEqual(result.history_updated, expected == "sent")
+                self.assertEqual(result.email_log_id is None,
+                                 expected == "not_sent")
+        self.sender.send.assert_called_once_with(before.email, CONTENT)
+        self.assertEqual(
+            [(row.attendee_id, row.status)
+             for row in service.list_logs(event.event_id)],
+            [(before.attendee_id, "sent")],
+        )
+
+    def test_attendee_lock_can_take_send_past_deadline(self) -> None:
+        event, attendee = self.event(), self.attendee()
+        now = START - timedelta(seconds=1)
+        service = EmailService(self.database, self.sender, clock=lambda: now)
+        get_attendee = AttendeeRepository.get
+
+        def read_under_lock(repository, attendee_id, *, for_update=False):
+            nonlocal now
+            self.assertTrue(for_update)
+            result = get_attendee(repository, attendee_id, for_update=True)
+            now = START
+            return result
+
+        with patch.object(AttendeeRepository, "get", read_under_lock):
+            result, = service.send_batch(
+                event.event_id, [attendee.attendee_id], "invitation", CONTENT,
+            )
+        self.assertEqual(result.status, "not_sent")
+        self.assertIsNone(result.email_log_id)
+        self.assertFalse(result.history_updated)
+        self.sender.send.assert_not_called()
+        self.assertEqual(service.list_logs(event.event_id), [])
+
+    def test_deadline_after_pending_commit_records_definite_failure(self) -> None:
+        event, attendee = self.event(), self.attendee()
+        original_transaction = self.database.transaction
+        for can_finish in (True, False):
+            with self.subTest(can_finish=can_finish):
+                recipient = attendee if can_finish else self.attendee("pending")
+                now = START - timedelta(seconds=1)
+                service = EmailService(
+                    self.database, self.sender, clock=lambda: now,
+                )
+                committed = False
+
+                @contextmanager
+                def advance_after_commit():
+                    nonlocal committed, now
+                    if committed and not can_finish:
+                        raise DatabaseOperationError("Lỗi cập nhật giả lập.")
+                    with original_transaction() as connection:
+                        yield connection
+                    committed, now = True, START
+
+                with patch.object(self.database, "transaction",
+                                  advance_after_commit):
+                    result = service.send_email(
+                        event.event_id, recipient.attendee_id, "invitation",
+                        CONTENT,
+                    )
+                self.assertEqual(result.status, "failed")
+                self.assertEqual(result.history_updated, can_finish)
+                self.assertIn("giờ bắt đầu", result.message)
+                if not can_finish:
+                    self.assertIn("Không gửi lại", result.message)
+                    with self.assertRaises(EmailDuplicateError):
+                        self.service.send_email(
+                            event.event_id, recipient.attendee_id,
+                            "invitation", CONTENT,
+                        )
+                row, = service.list_logs(event.event_id, recipient.attendee_id)
+                self.assertEqual(row.email_log_id, result.email_log_id)
+                self.assertEqual(row.status, "failed" if can_finish else "pending")
+                self.assertIsNone(row.sent_at)
+        self.sender.send.assert_not_called()
+
+    def test_batch_deadline_is_checked_for_each_recipient(self) -> None:
+        event = self.event()
+        first, second = self.attendee("first"), self.attendee("second")
+        now = START - timedelta(seconds=1)
+
+        def accepted(_recipient, _content):
+            nonlocal now
+            now = START
+            return SMTPResult.ACCEPTED
+
+        self.sender.send.side_effect = accepted
+        service = EmailService(self.database, self.sender, clock=lambda: now)
+        results = service.send_batch(
+            event.event_id, [first.attendee_id, second.attendee_id],
+            "invitation", CONTENT,
+        )
+        self.assertEqual([item.status for item in results], ["sent", "not_sent"])
+        self.sender.send.assert_called_once_with(first.email, CONTENT)
+        row, = service.list_logs(event.event_id)
+        self.assertEqual((row.attendee_id, row.status, row.sent_at),
+                         (first.attendee_id, "sent", START))
+
+    def test_batch_rechecks_recipient_after_cancellation(self) -> None:
+        event = self.event()
+        first, second = self.attendee("first"), self.attendee("second")
+        self.registrations.register(event.event_id, first.attendee_id)
+        second_registration = self.registrations.register(
+            event.event_id, second.attendee_id,
+        )
+        self.assertEqual(
+            {row.attendee_id for row in self.service.list_recipients(
+                event.event_id, "reminder",
+            )},
+            {first.attendee_id, second.attendee_id},
+        )
+
+        def accepted(_recipient, _content):
+            self.registrations.cancel_registration(
+                second_registration.registration_id,
+            )
+            return SMTPResult.ACCEPTED
+
+        self.sender.send.side_effect = accepted
+        results = self.service.send_batch(
+            event.event_id, [first.attendee_id, second.attendee_id],
+            "reminder", CONTENT,
+        )
+        self.assertEqual([item.status for item in results], ["sent", "not_sent"])
+        self.assertIsNone(results[1].email_log_id)
+        self.sender.send.assert_called_once_with(first.email, CONTENT)
+        row, = self.service.list_logs(event.event_id)
+        self.assertEqual((row.attendee_id, row.status), (first.attendee_id, "sent"))
 
     def test_history_queries_foreign_keys_and_rollback(self) -> None:
         event, attendee = self.event(), self.attendee()

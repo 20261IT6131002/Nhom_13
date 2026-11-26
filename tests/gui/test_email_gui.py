@@ -8,10 +8,10 @@ from threading import Event as ThreadEvent
 import tkinter as tk
 from tkinter import ttk
 from unittest import SkipTest
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 from uuid import uuid4
 
-from event_manager import email_service, smtp_sender
+from event_manager import app, email_service, smtp_sender
 from event_manager.attendee import Attendee, AttendeeInput
 from event_manager.attendee_service import AttendeeService
 from event_manager.config import ConfigurationError
@@ -29,6 +29,7 @@ from event_manager.event_service import EventService
 from event_manager.registration_service import RegistrationService
 from event_manager.smtp_sender import EmailSender, SMTPResult
 from event_manager.ui.main_window import MainWindow
+from event_manager.ui.worker import run_async
 from event_manager.ui.views import email_view
 from event_manager.ui.views.email_view import EmailView
 from event_manager.venue import VenueInput
@@ -70,6 +71,21 @@ class EmailGuiCase(TkGuiCase):
                 module, name, side_effect=AssertionError("SMTP thật bị chặn."),
             )
             self.addCleanup(blocked.assert_not_called)
+
+    def app_close_command(self) -> str:
+        original = self.root.protocol("WM_DELETE_WINDOW")
+        with (
+            patch.object(app.tk, "Tk", return_value=self.root),
+            patch.object(app, "MainWindow"),
+            patch.object(app, "load_database_config",
+                         side_effect=ConfigurationError("Cấu hình giả lập.")),
+            patch.object(self.root, "mainloop"),
+        ):
+            self.assertEqual(app.main(), 0)
+        command = self.root.protocol("WM_DELETE_WINDOW")
+        self.assertNotEqual(command, original,
+                            "Ứng dụng đang dùng thao tác đóng mặc định.")
+        return command
 
     def open_email(self) -> EmailView:
         window = MainWindow(
@@ -186,6 +202,26 @@ class EmailGuiCase(TkGuiCase):
 
 
 class EmailWidgetTests(EmailGuiCase):
+    def test_close_does_not_wait_for_a_read_only_worker(self) -> None:
+        command = self.app_close_command()
+        entered, release, finished = (ThreadEvent() for _ in range(3))
+
+        def read() -> None:
+            entered.set()
+            if not release.wait(8):
+                raise TimeoutError("Chưa mở khóa truy vấn giả.")
+
+        run_async(self.root, read, lambda _: finished.set(), self.fail)
+        try:
+            self.wait_for(entered.is_set, "truy vấn giả đang chạy")
+            with patch.object(self.root, "destroy") as destroy:
+                self.root.tk.call(command)
+                destroy.assert_called_once_with()
+            self.warning.assert_not_called()
+        finally:
+            release.set()
+            self.wait_for(finished.is_set, "truy vấn giả đã hoàn tất")
+
     def setUp(self) -> None:
         super().setUp()
         self.events = Mock(spec=EventService)
@@ -822,3 +858,82 @@ class EmailMySQLGuiTests(EmailGuiCase):
             isinstance(w, tk.Toplevel) for w in reopened.winfo_children()
         ))
         self.sender.send.assert_called_once_with(person.email, CONTENT)
+
+    def test_close_waits_for_batch_at_each_write_and_send_boundary(self) -> None:
+        command = self.app_close_command()
+        event = self.event()
+        first, second = self.attendee("close-first"), self.attendee("close-second")
+        view = self.open_email()
+        self.choose_event(view, event.event_id)
+        self.edit_draft(view, CONTENT)
+        self.wait_for_workers()
+        entered = [ThreadEvent() for _ in range(4)]
+        release = [ThreadEvent() for _ in entered]
+        create_pending = EmailLogRepository.create_pending
+        deliver = EmailService._deliver
+        finish_log = EmailLogRepository.finish
+
+        def gate(index: int) -> None:
+            if entered[index].is_set():
+                return
+            entered[index].set()
+            if not release[index].wait(10):
+                raise TimeoutError("Chưa mở khóa bước gửi giả.")
+
+        def write_pending(repository, *args):
+            log_id = create_pending(repository, *args)
+            gate(0)
+            return log_id
+
+        def before_sender(service, *args):
+            gate(1)
+            return deliver(service, *args)
+
+        def mock_delivery(_recipient, _content):
+            gate(2)
+            return SMTPResult.ACCEPTED
+
+        def write_result(repository, *args):
+            gate(3)
+            return finish_log(repository, *args)
+
+        self.sender.send.side_effect = mock_delivery
+        with (
+            patch.object(EmailLogRepository, "create_pending", write_pending),
+            patch.object(EmailService, "_deliver", before_sender),
+            patch.object(EmailLogRepository, "finish", write_result),
+            patch.object(self.root, "destroy") as destroy,
+        ):
+            self.select_recipients(view, first.attendee_id, second.attendee_id)
+            view.send_button.invoke()
+            try:
+                for index, description in enumerate((
+                    "đang ghi MySQL", "trước khi gọi sender",
+                    "sender đang xử lý", "sau khi sender chấp nhận",
+                )):
+                    self.wait_for(entered[index].is_set, description)
+                    self.root.tk.call(command)
+                    destroy.assert_not_called()
+                    self.assertIn("chờ", self.warning.call_args.args[1].lower())
+                    self.assertEqual(self.warning.call_count, index + 1)
+                    self.assertEqual(self.sender.send.call_count, int(index >= 2))
+                    self.assertEqual(
+                        [row["status"] for row in self.rows(event)],
+                        [] if index == 0 else ["pending"],
+                    )
+                    if index == 2:
+                        self.window._navigation_buttons["overview"].invoke()
+                        self.assertFalse(view.winfo_exists())
+                    release[index].set()
+            finally:
+                for signal in release:
+                    signal.set()
+                self.wait_for(
+                    lambda: [row["status"] for row in self.rows(event)]
+                    == ["sent", "sent"],
+                    "cả batch hoàn tất và ghi lịch sử",
+                )
+            self.wait_for_workers()
+            self.root.tk.call(command)
+            destroy.assert_called_once_with()
+        self.assertEqual(self.sender.send.call_count, 2)

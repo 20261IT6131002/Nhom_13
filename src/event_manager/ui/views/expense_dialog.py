@@ -242,7 +242,7 @@ class ExpenseCategoryDialog(tk.Toplevel):
             else:
                 self._show_error("Đã xảy ra lỗi không mong muốn. Vui lòng thử lại.")
 
-        run_async(self, task, on_success, on_error)
+        run_async(self, task, on_success, on_error, track_write=True)
 
     def _set_loading(self, loading: bool) -> None:
         self._is_saving = loading
@@ -807,7 +807,7 @@ class ExpenseDialog(tk.Toplevel):
             else:
                 self._show_error("Đã xảy ra lỗi không mong muốn. Vui lòng thử lại.")
 
-        run_async(self, task, on_success, on_error)
+        run_async(self, task, on_success, on_error, track_write=True)
 
     def _set_loading(self, loading: bool) -> None:
         self._is_saving = loading

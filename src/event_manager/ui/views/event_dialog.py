@@ -8,7 +8,6 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from typing import Callable, Final
 
-from event_manager.database import DatabaseError
 from event_manager.event import (
     Event,
     EventCapacityError,
@@ -165,7 +164,10 @@ class EventDialog(tk.Toplevel):
         self._error_var = tk.StringVar(value="")
 
         self._build_ui()
-        if initial_venues:
+        if initial_venues and (
+            event is None or venue_service is None
+            or any(venue.venue_id == event.venue_id for venue in initial_venues)
+        ):
             self._populate_venues(initial_venues)
         elif self._venue_service:
             self._load_venues()
@@ -397,18 +399,17 @@ class EventDialog(tk.Toplevel):
             active_venues = self._venue_service.list_venues(is_active=True)
             if is_edit and target_venue_id is not None:
                 if not any(v.venue_id == target_venue_id for v in active_venues):
-                    try:
-                        current_v = self._venue_service.get_venue(target_venue_id)
-                        return [current_v] + active_venues
-                    except Exception:
-                        pass
+                    current_venue = self._venue_service.get_venue(
+                        target_venue_id
+                    )
+                    return [current_venue, *active_venues]
             return active_venues
 
         def on_success(venues: list[Venue]) -> None:
             self._populate_venues(venues)
 
-        def on_error(exc: Exception) -> None:
-            self._show_error(f"Không thể tải danh sách địa điểm: {exc}")
+        def on_error(_exc: Exception) -> None:
+            self._show_error("Không thể tải danh sách địa điểm. Hãy thử lại.")
 
         run_async(self, task, on_success, on_error)
 
@@ -538,12 +539,10 @@ class EventDialog(tk.Toplevel):
                 self._show_error(str(exc))
             elif isinstance(exc, (EventError, VenueError)):
                 self._show_error(str(exc))
-            elif isinstance(exc, DatabaseError):
-                self._show_error(f"Lỗi cơ sở dữ liệu: {exc}")
             else:
-                self._show_error(f"Đã xảy ra lỗi không mong muốn: {exc}")
+                self._show_error("Không thể lưu sự kiện. Hãy thử lại.")
 
-        run_async(self, task, on_success, on_error)
+        run_async(self, task, on_success, on_error, track_write=True)
 
     def _set_loading(self, loading: bool) -> None:
         if loading:
@@ -893,9 +892,7 @@ class EventStatusDialog(tk.Toplevel):
                 self._error_var.set(str(exc))
             elif isinstance(exc, (EventError, VenueError)):
                 self._error_var.set(str(exc))
-            elif isinstance(exc, DatabaseError):
-                self._error_var.set(f"Lỗi cơ sở dữ liệu: {exc}")
             else:
-                self._error_var.set(f"Lỗi hệ thống: {exc}")
+                self._error_var.set("Không thể cập nhật trạng thái. Hãy thử lại.")
 
-        run_async(self, task, on_success, on_error)
+        run_async(self, task, on_success, on_error, track_write=True)
