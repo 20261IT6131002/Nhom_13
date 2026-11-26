@@ -2,6 +2,7 @@
 
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+import smtplib
 import subprocess
 import sys
 import unittest
@@ -38,6 +39,36 @@ class AllTestsRunnerTests(unittest.TestCase):
         code, output = self.run_suite(suite)
         self.assertEqual(code, 1)
         self.assertIn("TEST_COUNTS [1, 0, 0, 1]", output)
+
+    def test_blocks_real_smtp_even_when_code_catches_the_error(self) -> None:
+        from event_manager.smtp_sender import load_smtp_config
+
+        def try_config() -> None:
+            load_smtp_config(env_file="smtp-test-file-that-does-not-exist")
+
+        for attempt in (
+            try_config,
+            lambda: smtplib.SMTP("smtp.example.invalid"),
+            lambda: smtplib.SMTP_SSL("smtp.example.invalid"),
+        ):
+            with self.subTest(attempt=attempt):
+                def attempt_and_catch() -> None:
+                    try:
+                        attempt()
+                    except (AssertionError, OSError):
+                        pass
+
+                suite = unittest.TestSuite([
+                    unittest.FunctionTestCase(attempt_and_catch),
+                ])
+                with (
+                    patch.dict("os.environ", {}, clear=True),
+                    patch("socket.create_connection") as socket_connect,
+                ):
+                    code, output = self.run_suite(suite)
+                socket_connect.assert_not_called()
+                self.assertEqual(code, 1)
+                self.assertIn("Đã chặn SMTP thật", output)
 
     def test_rejects_child_without_summary(self) -> None:
         completed = subprocess.CompletedProcess([], 0, stdout="")

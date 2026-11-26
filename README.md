@@ -1,7 +1,7 @@
 # Nhom_13
 Ứng dụng Quản lý Sự kiện với Tkinter và MySQL
 
-## Trạng thái hiện tại - Phase 1I.2
+## Trạng thái hiện tại - Phase 1I.3
 
 Ứng dụng có bộ khung desktop bằng Tkinter/ttk, thanh điều hướng và lớp kết nối
 MySQL. Lệnh kiểm tra database đọc cấu hình, kết nối server và đối chiếu tên các
@@ -149,14 +149,19 @@ kết quả hoặc quá thời gian. Runner giới hạn mỗi nhóm ở 60 giâ
 | Unit | Cấu hình, kiểm tra database, nghiệp vụ địa điểm, sự kiện, người tham dự, đăng ký, chi phí và an toàn runner. Dùng mock hoặc connector giả ở ranh giới I/O. |
 | Integration MySQL | CRUD, tìm/lọc, ràng buộc và transaction trên MySQL thật, gồm cả tranh suất đăng ký cuối, gửi đăng ký trùng đồng thời và tổng thực chi bằng `Decimal`. |
 | GUI thành phần | Các test Tkinter hiện có cho theme, worker, kiểm tra dữ liệu form, bảng và điều hướng. Service được giả lập khi cần. |
-| GUI luồng thao tác (mock) | Kiểm tra form, xử lý lỗi và thử lại, chặn thao tác lặp, kiểm tra vòng đời worker và kết quả tải số chỗ khi đổi lựa chọn. |
-| GUI luồng thao tác (MySQL) | Kiểm tra Venues, Events, Attendees và Registrations qua widget, worker và service thật. Bao gồm số chỗ, đăng ký lại và các mốc giờ check-in với đồng hồ được kiểm soát trong test. Hộp thoại hệ điều hành được giả lập để tự trả lời xác nhận. |
+| GUI luồng thao tác (mock) | Kiểm tra form, xử lý lỗi và thử lại, chặn thao tác lặp và vòng đời worker. Luồng email kiểm tra bản nháp, xem trước, xác nhận và phản hồi đến sai thứ tự. |
+| GUI luồng thao tác (MySQL) | Thao tác qua widget, worker và service thật. Luồng email dùng sender giả và đối chiếu lựa chọn người nhận, kết quả gửi nhóm, chống gửi trùng và lịch sử trong MySQL test. Hộp thoại hệ điều hành được giả lập để tự trả lời xác nhận. |
 
 Mọi kết nối ghi của integration và GUI đều dùng `event_management_test` với
 `event_test`. Runner kiểm tra schema trước khi chạy và kiểm tra database,
 tài khoản, role và quyền trên mỗi kết nối. Các test dọn fixture theo tiền tố
 riêng. Tiền tố fixture GUI được in trong log để truy vết nếu tiến trình bị
 dừng cưỡng bức hoặc mất kết nối trong lúc dọn. Bộ kiểm thử không gửi email.
+Runner chặn đọc cấu hình SMTP thật và kết nối SMTP trong cả năm nhóm.
+Các luồng GUI email dùng địa chỉ `example.com` và thêm chốt chặn SMTP để
+chạy riêng an toàn với `unittest`. Fixture MySQL của luồng
+email có tiền tố `emailgui1i3-`. Sau mỗi test, cleanup chỉ xóa bản ghi
+thuộc fixture đó và kiểm tra số bản ghi còn lại.
 
 Phần lớn test widget dùng cửa sổ Tkinter ẩn. Test phím Enter cần phiên desktop
 có thể cấp focus cho widget. Cần kiểm tra trực quan bố cục ở các mức DPI,

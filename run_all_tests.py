@@ -3,11 +3,13 @@
 import argparse
 import json
 from pathlib import Path
+import smtplib
 import subprocess
 import sys
 from time import monotonic
 from typing import Sequence
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parent
@@ -60,6 +62,7 @@ def load_suite(group: str) -> unittest.TestSuite:
             "test_registrations_gui.RegistrationWidgetTests",
             "test_expenses_gui.ExpenseWidgetTests",
             "test_sponsorships_gui.SponsorshipWidgetTests",
+            "test_email_gui.EmailWidgetTests",
         ))
 
     from mysql_support import (
@@ -91,6 +94,7 @@ def load_suite(group: str) -> unittest.TestSuite:
         )
     else:
         from test_attendees_gui import AttendeeMySQLGuiTests
+        from test_email_gui import EmailMySQLGuiTests
         from test_events_gui import EventMySQLGuiTests
         from test_expenses_gui import ExpenseMySQLGuiTests
         from test_registrations_gui import RegistrationMySQLGuiTests
@@ -100,7 +104,7 @@ def load_suite(group: str) -> unittest.TestSuite:
         cases = (
             VenueMySQLGuiTests, EventMySQLGuiTests, AttendeeMySQLGuiTests,
             RegistrationMySQLGuiTests, ExpenseMySQLGuiTests,
-            SponsorshipMySQLGuiTests,
+            SponsorshipMySQLGuiTests, EmailMySQLGuiTests,
         )
     for test_case in cases:
         test_case.database = database
@@ -120,18 +124,32 @@ def run_suite(group: str) -> int:
     from event_manager.database import DatabaseError
     from mysql_support import TestDatabaseSafetyError
 
-    try:
-        suite = load_suite(group)
-    except (ConfigurationError, DatabaseError, TestDatabaseSafetyError) as exc:
-        print(f"Không chạy được nhóm bắt buộc: {exc}", file=sys.stderr)
-        return 2
-
-    expected = suite.countTestCases()
-    result = unittest.TextTestRunner(verbosity=2, resultclass=TestResult).run(
-        suite
-    )
+    blocked = "Đã chặn SMTP thật trong bộ kiểm thử."
+    with (
+        patch.object(
+            smtplib.SMTP, "connect", side_effect=AssertionError(blocked),
+        ) as smtp_connect,
+        patch(
+            "event_manager.smtp_sender.load_dotenv",
+            side_effect=AssertionError(blocked),
+        ) as smtp_config,
+    ):
+        try:
+            suite = load_suite(group)
+        except (
+            ConfigurationError, DatabaseError, TestDatabaseSafetyError,
+        ) as exc:
+            print(f"Không chạy được nhóm bắt buộc: {exc}", file=sys.stderr)
+            return 2
+        expected = suite.countTestCases()
+        result = unittest.TextTestRunner(
+            verbosity=2, resultclass=TestResult,
+        ).run(suite)
     counts = result.counts()
     print(RESULT_PREFIX + json.dumps(counts))
+    if smtp_connect.called or smtp_config.called:
+        print(blocked, file=sys.stderr)
+        return 1
     if expected and result.passed == expected and not any(counts[1:]):
         return 0
     if not expected or result.testsRun < expected:
