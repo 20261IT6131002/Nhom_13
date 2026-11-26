@@ -1,7 +1,7 @@
 # Nhom_13
 Ứng dụng Quản lý Sự kiện với Tkinter và MySQL
 
-## Trạng thái hiện tại - Phase 1I.3
+## Trạng thái hiện tại - Phase 1J.1
 
 Ứng dụng có bộ khung desktop bằng Tkinter/ttk, thanh điều hướng và lớp kết nối
 MySQL. Lệnh kiểm tra database đọc cấu hình, kết nối server và đối chiếu tên các
@@ -28,6 +28,10 @@ từng người. Tab Lịch sử gửi hỗ trợ lọc và xem chi tiết theo 
 khi gửi. Lịch sử lưu tiêu đề và kết quả gửi, không lưu nội dung thư.
 Có thể soạn thư và xem lịch sử khi chưa cấu hình SMTP.
 Xem [bàn giao backend email](docs/email-backend.md).
+Backend Dashboard cung cấp tổng quan, dữ liệu biểu đồ và báo cáo chi tiết
+sự kiện bằng truy vấn chỉ đọc. Xem
+[bàn giao backend Dashboard](docs/dashboard-backend.md) để biết API, phạm
+vi lọc và định nghĩa chỉ số.
 
 ## Yêu cầu môi trường
 

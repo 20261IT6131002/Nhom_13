@@ -18,6 +18,7 @@ from mysql_support import (  # noqa: E402
     load_test_config,
 )
 from test_attendees_mysql import AttendeeIntegrationTests  # noqa: E402
+from test_dashboard_mysql import DashboardIntegrationTests  # noqa: E402
 from test_email_mysql import EmailIntegrationTests  # noqa: E402
 from test_events_mysql import EventIntegrationTests  # noqa: E402
 from test_expenses_mysql import ExpenseIntegrationTests  # noqa: E402
@@ -54,6 +55,7 @@ def main() -> int:
         VenueIntegrationTests, EventIntegrationTests, AttendeeIntegrationTests,
         RegistrationIntegrationTests, ExpenseIntegrationTests,
         SponsorshipIntegrationTests, EmailIntegrationTests,
+        DashboardIntegrationTests,
     )
     for case in cases:
         case.database = database

@@ -76,6 +76,7 @@ def load_suite(group: str) -> unittest.TestSuite:
         raise TestDatabaseSafetyError("Database test chưa đúng 9 bảng.")
     if group == "integration":
         from test_attendees_mysql import AttendeeIntegrationTests
+        from test_dashboard_mysql import DashboardIntegrationTests
         from test_email_mysql import EmailIntegrationTests
         from test_events_mysql import EventIntegrationTests
         from test_expenses_mysql import ExpenseIntegrationTests
@@ -91,6 +92,7 @@ def load_suite(group: str) -> unittest.TestSuite:
             ExpenseIntegrationTests,
             SponsorshipIntegrationTests,
             EmailIntegrationTests,
+            DashboardIntegrationTests,
         )
     else:
         from test_attendees_gui import AttendeeMySQLGuiTests
