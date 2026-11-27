@@ -20,9 +20,12 @@ from event_manager.ui import session_controller
 from event_manager.ui.main_window import MainWindow
 from event_manager.ui.session_controller import SessionController
 from event_manager.ui.views.account_view import AccountView
-from event_manager.ui.views.auth_view import AccountForm, MASK, UserHome
+from event_manager.ui.views.auth_view import AccountForm, MASK
 from event_manager.ui.views.dashboard_view import DashboardView
+from event_manager.ui.views.user_portal import UserHome
 from event_manager.ui.worker import has_active_writes, run_async
+from event_manager.user_event_service import UserHomeData
+from event_manager.user_event_repository import PublicEvent
 from tk_support import TkGuiCase, enter_text
 
 
@@ -52,6 +55,10 @@ class AuthWidgetTests(TkGuiCase):
         self.db.inspect.return_value = schema()
         self.connect = Mock(return_value=self.db)
         self.patch_mock(session_controller, "AuthService", return_value=self.auth)
+        self.portal = self.patch_mock(
+            session_controller, "UserEventService",
+        ).return_value
+        self.portal.get_home.return_value = UserHomeData(0, 0, 0, ())
         def make_admin(master, _db, *, auth, session_token, **kwargs):
             return MainWindow(
                 master, account_service=AdminAccounts(auth, session_token), **kwargs,
@@ -211,6 +218,51 @@ class AuthWidgetTests(TkGuiCase):
         self.assertFalse(window.winfo_exists())
         self.assertIsInstance(self.ui.screen, UserHome)
         self.assertEqual(self.ui.account, USER)
+
+    def test_user_portal_revocation_and_old_session_data_stay_out_of_new_shell(self):
+        old = PublicEvent(
+            99, "Sự kiện của phiên cũ", None, NOW, NOW, "A", "B", 8, 7, None,
+        )
+        started, release, returned = Event(), Event(), Event()
+        self.addCleanup(release.set)
+
+        def delayed():
+            started.set()
+            if not release.wait(6):
+                raise TimeoutError
+            returned.set()
+            return UserHomeData(9, 8, 7, (old,))
+
+        self.portal.get_home.side_effect = delayed
+        self.open()
+        self.sign_in()
+        previous = self.ui.screen
+        self.wait_for(started.is_set, "worker User A bắt đầu")
+        previous.buttons["Đăng xuất"].invoke()
+        self.wait_page("login")
+        other = replace(USER, account_id=98, full_name="Người dùng thứ hai")
+        self.expect_identity(other, secret="other-fixture-token")
+        self.portal.get_home.side_effect = None
+        self.enter(identifier=other.username, password=PASSWORD)
+        self.submit()
+        self.wait_page("user")
+        shell = self.ui.screen
+        self.wait_for(
+            lambda: hasattr(shell, "tree") and shell.tree.get_children() == (),
+            "User B tải trang chủ",
+        )
+        release.set()
+        self.wait_for(returned.is_set, "worker User A kết thúc")
+        self.assertFalse(previous.winfo_exists())
+        self.assertIn(other.full_name, shell.heading.cget("text"))
+        self.assertEqual(shell.tree.get_children(), ())
+        self.admin_factory.assert_not_called()
+        self.portal.list_public_events.side_effect = SessionExpiredError(PRIVATE)
+        shell.navigation["discover"].invoke()
+        self.wait_page("login")
+        self.assertFalse(shell.winfo_exists())
+        self.assertIn("Phiên đã hết hiệu lực", self.ui.screen.message.cget("text"))
+        self.assertNotIn(PRIVATE, self.ui.screen.message.cget("text"))
 
     def test_login_errors_safe_and_auth_kept_across_public_screens(self):
         self.open()

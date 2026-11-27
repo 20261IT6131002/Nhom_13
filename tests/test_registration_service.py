@@ -12,6 +12,7 @@ from event_manager.database import DatabaseClient
 from event_manager.event import Event, EventChangedError
 from event_manager.registration import (
     Registration,
+    RegistrationCapacityError,
     RegistrationDuplicateError,
     RegistrationNotFoundError,
     RegistrationStatusError,
@@ -121,6 +122,33 @@ class RegistrationServiceTests(unittest.TestCase):
         ]
         with self.assertRaises(EventChangedError):
             self.service.register(3, 7)
+        self.registrations.create.assert_not_called()
+        self.assert_rolled_back()
+
+    def test_user_cancel_rechecks_owner_after_lock_and_rolls_back(self) -> None:
+        self.registrations.get.side_effect = [self.registration, None]
+        with self.assertRaises(RegistrationNotFoundError):
+            self.service._change_booking(12, "registered", "cancelled", attendee_id=7)
+        self.assertEqual(self.registrations.get.call_args_list, [
+            call(12, attendee_id=7), call(12, for_update=True, attendee_id=7),
+        ])
+        self.registrations.set_status.assert_not_called()
+        self.assert_rolled_back()
+
+    def test_user_reactivation_reuses_row_and_rejects_when_at_capacity(self) -> None:
+        self.registrations.get_for_attendee.return_value = replace(
+            self.registration, status="cancelled",
+        )
+        result = self.service._book_event(3, 7, reactivate_cancelled=True)
+        self.assertEqual(result, self.registration)
+        self.registrations.set_status.assert_called_once_with(12, "registered")
+        self.registrations.create.assert_not_called()
+        self.registrations.set_status.reset_mock()
+        self.connection.reset_mock()
+        self.events.count_active_registrations.return_value = 2
+        with self.assertRaises(RegistrationCapacityError):
+            self.service._book_event(3, 7, reactivate_cancelled=True)
+        self.registrations.set_status.assert_not_called()
         self.registrations.create.assert_not_called()
         self.assert_rolled_back()
 

@@ -86,7 +86,6 @@ class AccountFixture:
         )
 
 
-class AccountIntegrationTests(AccountFixture, unittest.TestCase):
     def _remove_business_fixtures(self):
         params = (len(self.prefix), self.prefix)
         with self.database.transaction() as connection:
@@ -106,6 +105,7 @@ class AccountIntegrationTests(AccountFixture, unittest.TestCase):
                         params,
                     )
 
+class AccountIntegrationTests(AccountFixture, unittest.TestCase):
     def test_protected_admin_pipeline_and_user_denials_on_mysql(self):
         self.addCleanup(self._remove_business_fixtures)
         admin = self.admin("owner")

@@ -11,6 +11,11 @@ REGISTRATION_COLUMNS = (
     "registration_id, event_id, attendee_id, status, registered_at, "
     "check_in_at, notes, updated_at"
 )
+SEAT_COUNTS_SQL = (
+    "COALESCE(e.capacity_limit, v.capacity), "
+    "(SELECT COUNT(*) FROM registrations r "
+    " WHERE r.event_id = e.event_id AND r.status <> %s)"
+)
 
 
 class RegistrationRepository:
@@ -55,7 +60,13 @@ class RegistrationRepository:
 
     def get(
         self, registration_id: int, for_update: bool = False,
+        *, attendee_id: int | None = None,
     ) -> Registration | None:
+        if attendee_id is not None:
+            return self._get_one(
+                "registration_id = %s AND attendee_id = %s",
+                (registration_id, attendee_id), for_update,
+            )
         return self._get_one(
             "registration_id = %s", (registration_id,), for_update,
         )
@@ -80,9 +91,7 @@ class RegistrationRepository:
     def get_seat_counts(self, event_id: int) -> tuple[int, int] | None:
         with closing(self._connection.cursor()) as cursor:
             cursor.execute(
-                "SELECT COALESCE(e.capacity_limit, v.capacity), "
-                "(SELECT COUNT(*) FROM registrations r "
-                " WHERE r.event_id = e.event_id AND r.status <> %s) "
+                f"SELECT {SEAT_COUNTS_SQL} "
                 "FROM events e JOIN venues v ON v.venue_id = e.venue_id "
                 "WHERE e.event_id = %s",
                 ("cancelled", event_id),

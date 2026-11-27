@@ -15,11 +15,13 @@ from event_manager.config import ConfigurationError
 from event_manager.database import DatabaseClient
 from event_manager.ui.theme import setup_theme
 from event_manager.ui.views.auth_view import (
-    AccountForm, PASSWORD_POLICY, ROLE_LABELS, UserHome,
+    AccountForm, PASSWORD_POLICY, ROLE_LABELS,
 )
+from event_manager.ui.views.user_portal import UserHome
 from event_manager.ui.worker import (
     has_active_writes, request_window_close, run_async,
 )
+from event_manager.user_event_service import UserEventService
 
 
 SESSION_CHECK_MS = 30_000
@@ -247,17 +249,18 @@ class SessionController:
 
     def _show_home(self, account: Account) -> None:
         self.account = account
-        if account.role == "admin":
-            session = self.session
-            assert session is not None and self.auth is not None
+        session = self.session
+        assert session is not None and self.auth is not None
+        assert self.database is not None
 
+        def session_failed(error: Exception) -> None:
+            if self.session is session and self.screen is view:
+                self._end_session(self._session_error(error))
+
+        if account.role == "admin":
             def authorize(go: Callable[[], None]) -> None:
                 if self.session is session and self.screen is view:
                     self._navigate(lambda _: go())
-
-            def session_failed(error: Exception) -> None:
-                if self.session is session and self.screen is view:
-                    self._end_session(self._session_error(error))
 
             view = self.make_admin(
                 self.root, self.database, account=account,
@@ -268,10 +271,13 @@ class SessionController:
             )
             self._show("admin", view)
         else:
-            self._show("user", UserHome(
+            service = UserEventService(self.database, self.auth, session.token)
+            view = UserHome(
                 self.root, account.full_name, self.open_profile,
-                self.open_password, self.logout,
-            ))
+                self.open_password, self.logout, service,
+                on_session_error=session_failed,
+            )
+            self._show("user", view)
 
     def _navigate(self, show: Callable[[Account], None]) -> None:
         auth, session, page = self.auth, self.session, self.screen

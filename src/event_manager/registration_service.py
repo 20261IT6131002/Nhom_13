@@ -165,6 +165,12 @@ class RegistrationService:
     def register(
         self, event_id: int, attendee_id: int, notes: str | None = None,
     ) -> Registration:
+        return self._book_event(event_id, attendee_id, notes)
+
+    def _book_event(
+        self, event_id: int, attendee_id: int, notes: str | None = None,
+        *, reactivate_cancelled: bool = False,
+    ) -> Registration:
         _validate_id(event_id, "Mã sự kiện")
         _validate_id(attendee_id, "Mã người tham dự")
         notes = _validate_notes(notes)
@@ -180,21 +186,26 @@ class RegistrationService:
                     event_id, attendee_id, for_update=True,
                 )
                 if existing is not None:
-                    if existing.status == "cancelled":
+                    if existing.status != "cancelled":
+                        raise RegistrationDuplicateError(
+                            "Người tham dự đã đăng ký sự kiện này."
+                        )
+                    if not reactivate_cancelled:
                         raise RegistrationDuplicateError(
                             "Đăng ký đã hủy. Hãy dùng thao tác đăng ký lại."
                         )
-                    raise RegistrationDuplicateError(
-                        "Người tham dự đã đăng ký sự kiện này."
-                    )
                 _require_available_seat(
                     EventRepository(connection), event, venue
                 )
                 now = self._clock()
                 _require_before_start(event, now)
-                registration_id = repository.create(
-                    event_id, attendee_id, now, notes,
-                )
+                if existing is None:
+                    registration_id = repository.create(
+                        event_id, attendee_id, now, notes,
+                    )
+                else:
+                    registration_id = existing.registration_id
+                    repository.set_status(registration_id, "registered")
                 return _require_registration(
                     repository.get(registration_id, for_update=True)
                 )
@@ -214,14 +225,19 @@ class RegistrationService:
         registration_id: int,
         expected: RegistrationStatus,
         target: RegistrationStatus,
+        *,
+        attendee_id: int | None = None,
     ) -> Registration:
         _validate_id(registration_id, "Mã đăng ký")
+        owner = {} if attendee_id is None else {"attendee_id": attendee_id}
         with self._database.transaction() as connection:
             repository = RegistrationRepository(connection)
-            original = _require_registration(repository.get(registration_id))
+            original = _require_registration(
+                repository.get(registration_id, **owner)
+            )
             event, venue = _lock_event(connection, original.event_id)
             registration = _require_registration(
-                repository.get(registration_id, for_update=True)
+                repository.get(registration_id, for_update=True, **owner)
             )
             _require_before_start(event, self._clock())
             if registration.status != expected:
@@ -235,7 +251,7 @@ class RegistrationService:
                 _require_before_start(event, self._clock())
             repository.set_status(registration_id, target)
             return _require_registration(
-                repository.get(registration_id, for_update=True)
+                repository.get(registration_id, for_update=True, **owner)
             )
 
     def check_in(self, event_id: int, attendee_id: int) -> Registration:

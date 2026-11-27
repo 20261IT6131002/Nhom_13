@@ -211,37 +211,3 @@ class AccountForm(ttk.Frame):
             if key not in self.readonly:
                 entry.focus_set()
                 break
-
-
-class UserHome(ttk.Frame):
-    def __init__(
-        self, master: tk.Misc, full_name: str, profile: Callable[[], None],
-        password: Callable[[], None], logout: Callable[[], None],
-    ) -> None:
-        super().__init__(master, style="App.TFrame")
-        self.columnconfigure(1, weight=1)
-        self.rowconfigure(0, weight=1)
-        _brand(self).grid(row=0, column=0, sticky="nsew")
-        body = ttk.Frame(self, style="Content.TFrame", padding=(36, 32))
-        body.grid(row=0, column=1, sticky="nsew")
-        ttk.Label(
-            body, text=f"Xin chào, {full_name}", style="PageTitle.TLabel",
-            wraplength=520,
-        ).pack(anchor="w")
-        ttk.Label(
-            body, text=ROLE_LABELS["user"], style="PageSubtitle.TLabel",
-        ).pack(anchor="w", pady=(6, 20))
-        self.buttons = {}
-        for text, command, style in (
-            ("Tài khoản cá nhân", profile, "Primary.TButton"),
-            ("Đổi mật khẩu", password, "Outline.TButton"),
-            ("Đăng xuất", logout, "Outline.TButton"),
-        ):
-            button = ttk.Button(body, text=text, command=command, style=style)
-            button.pack(anchor="w", pady=(0, 8))
-            self.buttons[text] = button
-        ttk.Label(
-            body,
-            text="Chức năng tham gia sự kiện đang phát triển (Phase 1L.4).",
-            style="PageSubtitle.TLabel", wraplength=460,
-        ).pack(anchor="w", pady=(16, 0))

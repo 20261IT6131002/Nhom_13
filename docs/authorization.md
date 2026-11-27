@@ -5,7 +5,8 @@
 Launcher dùng một `AuthService` chung và hai màn hình theo vai trò xác minh
 từ MySQL. `SessionController` xác minh phiên trước khi mở màn hình Admin.
 `app._make_admin` chỉ cấp các API đã ràng buộc với token của phiên hiện tại.
-User chỉ có màn hình cá nhân với hồ sơ, đổi mật khẩu và đăng xuất.
+User có cổng người tham gia với API riêng cho sự kiện công khai và đăng
+ký cá nhân, cùng hồ sơ, đổi mật khẩu và đăng xuất.
 
 `build_admin_services(database, auth, token)` dùng danh sách phương thức
 `ADMIN_SERVICES`. Mỗi phương thức được cấp kiểm tra
@@ -84,14 +85,15 @@ widget cũ bị hủy và kết quả của worker cũ bị bỏ. Danh sách tà
 nhận kết quả của lần tải mới nhất. Quy tắc xác thực và xác nhận áp dụng
 cho cả khóa lẫn mở khóa.
 
-## Bàn giao Phase 1L.4 và giới hạn
+## Cổng User và giới hạn
 
-Triển khai API User riêng cho danh sách và chi tiết sự kiện công khai, đăng
-ký và lịch sử cá nhân. Dùng `require_session` và lấy `attendee_id` từ
-`Account` do phiên trả về. Kiểm tra quyền sở hữu trong nghiệp vụ, đồng
-thời tái sử dụng quy tắc sức chứa, thời hạn và transaction. Chỉ chuyển
-đến User Shell các API và dữ liệu thuộc phạm vi User. Phase 1L.3 chưa cung
-cấp các API tham gia sự kiện này.
+Phase 1L.4 dùng `UserEventService` gắn token cho danh sách và chi tiết sự
+kiện công khai, đăng ký, hủy và lịch sử cá nhân. Service kiểm tra
+`require_session(token, role="user", touch=False)` và lấy `attendee_id`
+từ `Account` do phiên trả về. Quyền sở hữu được giới hạn trong truy vấn
+và kiểm tra lại trong transaction khi hủy. Xem
+[cổng người tham gia](user-portal.md) để biết ma trận User, projection và
+quy tắc dùng chung với đăng ký Admin.
 
 Ứng dụng Tkinter kết nối trực tiếp MySQL trong môi trường tin cậy. Phân
 quyền ở đây bảo vệ các đường thực thi của ứng dụng. Người có thể sửa mã,
