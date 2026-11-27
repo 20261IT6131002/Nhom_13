@@ -124,12 +124,14 @@ class AttendeeServiceTests(unittest.TestCase):
         data = replace(self.data, email="new@example.invalid")
         updated = replace(self.attendee, email=data.email)
         self.cursor.fetchone.side_effect = [
-            asdict(self.attendee), asdict(updated),
+            asdict(self.attendee), None, asdict(updated),
         ]
         self.assertEqual(self.service.update_attendee(7, data), updated)
-        lock, update, read = self.cursor.execute.call_args_list
+        lock, linked, update, read = self.cursor.execute.call_args_list
         self.assertTrue(lock.args[0].endswith("FOR UPDATE"))
         self.assertEqual(lock.args[1], (7,))
+        self.assertIn("FROM accounts", linked.args[0])
+        self.assertEqual(linked.args[1], (7,))
         self.assertTrue(update.args[0].endswith("WHERE attendee_id = %s"))
         self.assertEqual(update.args[1], (
             data.full_name, data.email, None, None, None, 7,

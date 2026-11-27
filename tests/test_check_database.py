@@ -49,7 +49,7 @@ class CheckDatabaseTests(unittest.TestCase):
 
     def test_returns_zero_for_matching_tables(self) -> None:
         self.assertEqual(main(), 0)
-        self.assertIn("đúng tên 9 bảng", self.stdout.getvalue())
+        self.assertIn("đúng tên 10 bảng", self.stdout.getvalue())
         self.assertEqual(self.stderr.getvalue(), "")
         self.assertNotIn("test-value-only", self.stdout.getvalue())
 
@@ -77,7 +77,7 @@ class CheckDatabaseTests(unittest.TestCase):
 
         self.assertEqual(main(), 3)
         self.assertIn("Bảng còn thiếu: venues", self.stderr.getvalue())
-        self.assertNotIn("đúng tên 9 bảng", self.stdout.getvalue())
+        self.assertNotIn("đúng tên 10 bảng", self.stdout.getvalue())
 
     def test_returns_three_for_wrong_name_even_with_nine_tables(self) -> None:
         names = (EXPECTED_TABLE_NAMES - {"venues"}) | {"venue"}
@@ -86,7 +86,7 @@ class CheckDatabaseTests(unittest.TestCase):
         )
 
         self.assertEqual(main(), 3)
-        self.assertIn("Số bảng cơ sở: 9", self.stdout.getvalue())
+        self.assertIn("Số bảng cơ sở: 10", self.stdout.getvalue())
         self.assertIn("Bảng còn thiếu: venues", self.stderr.getvalue())
         self.assertIn(
             "Bảng ngoài danh sách yêu cầu: venue", self.stderr.getvalue()

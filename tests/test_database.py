@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 from event_manager.config import DatabaseConfig
 from event_manager.database import (
     EXPECTED_TABLE_NAMES,
+    LEGACY_TABLE_NAMES,
     DatabaseAuthenticationError,
     DatabaseClient,
     DatabaseDriverError,
@@ -65,7 +66,7 @@ class DatabaseClientTests(unittest.TestCase):
 
         self.assertEqual(info.server_version, "26.7.0")
         self.assertEqual(info.database_name, "event_management")
-        self.assertEqual(info.table_count, 9)
+        self.assertEqual(info.table_count, 10)
         self.assertTrue(info.has_expected_table_count)
         self.assertTrue(info.has_expected_tables)
         self.assertEqual(info.table_names, tuple(sorted(EXPECTED_TABLE_NAMES)))
@@ -83,7 +84,15 @@ class DatabaseClientTests(unittest.TestCase):
         names = re.findall(r"CREATE TABLE `([^`]+)`", schema)
 
         self.assertEqual(len(names), 9)
-        self.assertEqual(set(names), EXPECTED_TABLE_NAMES)
+        self.assertEqual(set(names), LEGACY_TABLE_NAMES)
+        migration_names = re.findall(
+            r"CREATE TABLE `([^`]+)`",
+            schema_path.with_name("002_create_accounts.sql").read_text(
+                encoding="utf-8"
+            ),
+        )
+        self.assertEqual(migration_names, ["accounts"])
+        self.assertEqual(set(names + migration_names), EXPECTED_TABLE_NAMES)
 
     def test_inspect_detects_missing_wrong_and_extra_tables(self) -> None:
         cases = (

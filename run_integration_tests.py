@@ -19,6 +19,7 @@ from mysql_support import (  # noqa: E402
     load_test_config,
 )
 from smtp_safety import SMTP_BLOCKED, block_real_smtp  # noqa: E402
+from test_accounts_mysql import AccountIntegrationTests  # noqa: E402
 from test_attendees_mysql import AttendeeIntegrationTests  # noqa: E402
 from test_dashboard_mysql import DashboardIntegrationTests  # noqa: E402
 from test_email_mysql import EmailIntegrationTests  # noqa: E402
@@ -46,11 +47,11 @@ def main() -> int:
         database = TestDatabaseClient(load_test_config())
         info = database.inspect()
         if not info.has_expected_tables:
-            raise TestDatabaseSafetyError("Database test chưa đúng 9 bảng.")
+            raise TestDatabaseSafetyError("Database test chưa đúng schema 10 bảng.")
     except (ConfigurationError, DatabaseError, TestDatabaseSafetyError) as exc:
         print(f"Không chạy integration test: {exc}", file=sys.stderr)
         return 2
-    print("Preflight OK: event_management_test / event_test, đúng 9 bảng.")
+    print("Preflight OK: event_management_test / event_test, đúng 10 bảng.")
     if args.check:
         return 0
     cases = (
@@ -58,6 +59,7 @@ def main() -> int:
         RegistrationIntegrationTests, ExpenseIntegrationTests,
         SponsorshipIntegrationTests, EmailIntegrationTests,
         DashboardIntegrationTests,
+        AccountIntegrationTests,
     )
     for case in cases:
         case.database = database

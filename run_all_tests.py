@@ -72,8 +72,9 @@ def load_suite(group: str) -> unittest.TestSuite:
 
     database = TestDatabaseClient(load_test_config())
     if not database.inspect().has_expected_tables:
-        raise TestDatabaseSafetyError("Database test chưa đúng 9 bảng.")
+        raise TestDatabaseSafetyError("Database test chưa đúng schema 10 bảng.")
     if group == "integration":
+        from test_accounts_mysql import AccountIntegrationTests
         from test_attendees_mysql import AttendeeIntegrationTests
         from test_dashboard_mysql import DashboardIntegrationTests
         from test_email_mysql import EmailIntegrationTests
@@ -92,6 +93,7 @@ def load_suite(group: str) -> unittest.TestSuite:
             SponsorshipIntegrationTests,
             EmailIntegrationTests,
             DashboardIntegrationTests,
+            AccountIntegrationTests,
         )
     else:
         from test_attendees_gui import AttendeeMySQLGuiTests

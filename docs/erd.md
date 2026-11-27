@@ -1,6 +1,6 @@
 # Sơ đồ quan hệ cơ sở dữ liệu
 
-Sơ đồ dưới đây mô tả chín bảng của ứng dụng Quản lý Sự kiện. Các quan hệ
+Sơ đồ dưới đây mô tả chín bảng baseline và bảng tài khoản. Các quan hệ
 nhiều-nhiều được tách qua bảng trung gian `registrations` và `sponsorships`.
 
 ```mermaid
@@ -14,6 +14,21 @@ erDiagram
     SPONSORS ||--o{ SPONSORSHIPS : "tài trợ"
     EVENTS ||--o{ EMAIL_LOGS : "liên quan"
     ATTENDEES ||--o{ EMAIL_LOGS : "nhận email"
+    ATTENDEES o|--o| ACCOUNTS : "liên kết hồ sơ"
+
+    ACCOUNTS {
+        int account_id PK
+        varchar username UK
+        varchar email UK
+        varchar password_hash
+        varchar role
+        boolean is_active
+        int attendee_id FK,UK "User bắt buộc có liên kết"
+        varchar display_name "Tên cho Admin chưa liên kết"
+        bigint auth_version
+        datetime created_at
+        datetime updated_at
+    }
 
     VENUES {
         int venue_id PK
@@ -135,4 +150,5 @@ erDiagram
 - Sự kiện và nhà tài trợ có quan hệ nhiều-nhiều thông qua `sponsorships`.
 - Mỗi email log thuộc đúng một sự kiện và một người tham dự.
 
-Không có quan hệ một-một cần thiết trong phạm vi hiện tại.
+- Một attendee có tối đa một tài khoản. User phải có một attendee.
+  Admin có thể chưa liên kết.

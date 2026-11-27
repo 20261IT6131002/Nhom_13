@@ -2,6 +2,7 @@
 
 import re
 
+from event_manager.account_repository import AccountRepository
 from event_manager.attendee import (
     Attendee,
     AttendeeDuplicateError,
@@ -51,7 +52,7 @@ def _clean_optional(value: str | None, label: str, limit: int) -> str | None:
     return None if value is None else _clean_text(value, label, limit) or None
 
 
-def _validate_input(data: AttendeeInput) -> AttendeeInput:
+def validate_attendee_input(data: AttendeeInput) -> AttendeeInput:
     if not isinstance(data, AttendeeInput):
         raise AttendeeValidationError(
             "Dữ liệu người tham dự phải là AttendeeInput."
@@ -97,7 +98,7 @@ class AttendeeService:
             return _require_attendee(repository.get(attendee_id))
 
     def create_attendee(self, data: AttendeeInput) -> Attendee:
-        data = _validate_input(data)
+        data = validate_attendee_input(data)
         try:
             with self._database.transaction() as connection:
                 repository = AttendeeRepository(connection)
@@ -110,11 +111,19 @@ class AttendeeService:
         self, attendee_id: int, data: AttendeeInput,
     ) -> Attendee:
         _validate_id(attendee_id)
-        data = _validate_input(data)
+        data = validate_attendee_input(data)
         try:
             with self._database.transaction() as connection:
                 repository = AttendeeRepository(connection)
-                _require_attendee(repository.get(attendee_id, for_update=True))
+                current = _require_attendee(
+                    repository.get(attendee_id, for_update=True)
+                )
+                if current.email != data.email and AccountRepository(
+                    connection
+                ).attendee_is_linked(attendee_id):
+                    raise AttendeeValidationError(
+                        "Không thể đổi email của hồ sơ đã liên kết tài khoản."
+                    )
                 repository.update(attendee_id, data)
                 return _require_attendee(
                     repository.get(attendee_id, for_update=True)
@@ -131,5 +140,6 @@ class AttendeeService:
                 repository.delete(attendee_id)
         except DatabaseReferenceError:
             raise AttendeeInUseError(
-                "Không thể xóa người tham dự đã có đăng ký hoặc lịch sử email."
+                "Không thể xóa người tham dự đã có đăng ký hoặc lịch sử email, "
+                "hoặc đang liên kết với tài khoản."
             ) from None

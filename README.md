@@ -3,6 +3,10 @@
 
 ## Trạng thái hiện tại - Phase 1J.3
 
+Phase 1L.1 bổ sung backend tài khoản. Giao diện hiện vẫn chạy theo
+luồng cũ. Xem [tài liệu backend tài khoản](docs/accounts-backend.md)
+để chuẩn bị schema và tích hợp xác thực ở phase sau.
+
 Ứng dụng có bộ khung desktop bằng Tkinter/ttk, thanh điều hướng và lớp kết nối
 MySQL. Lệnh kiểm tra database đọc cấu hình, kết nối server và đối chiếu tên các
 bảng với danh sách yêu cầu của schema SQL. Backend Venues đã có model,
@@ -103,8 +107,10 @@ cơ sở (`BASE TABLE`) trong `information_schema.tables` của database hiện 
 Kết quả hiển thị phiên bản server, tên database, số lượng và tên các bảng.
 Chương trình không tạo database, không sửa schema và không thêm dữ liệu.
 
-Danh sách phải khớp đúng 9 bảng trong `sql/001_create_schema.sql`:
+Danh sách phải khớp đúng 10 bảng trong schema 001 và migration 002.
+Xem [backend tài khoản](docs/accounts-backend.md) để nâng cấp schema.
 
+- `accounts`
 - `attendees`
 - `email_logs`
 - `events`

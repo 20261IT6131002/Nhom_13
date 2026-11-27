@@ -167,8 +167,16 @@ Nên xóa vật lý chỉ khi bản ghi chưa có dữ liệu liên quan. Sự k
 đăng ký, chi phí, tài trợ hoặc email nên chuyển sang `cancelled`; địa điểm, danh
 mục chi phí và nhà tài trợ nên chuyển `is_active` thành `FALSE`.
 
-## 11. Phạm vi chưa triển khai
+## 11. Bảng tài khoản từ Phase 1L.1
 
-Thiết kế không bổ sung tài khoản/phân quyền, vé, thanh toán online, sự kiện lặp,
+`sql/002_create_accounts.sql` thêm bảng thứ mười. Chín bảng baseline giữ
+nguyên. `accounts.attendee_id` là khóa ngoại duy nhất. User phải có một
+attendee. Admin chưa liên kết có thể dùng tên hiển thị riêng. Trạng thái và
+phiên bản xác thực dùng để thu hồi phiên của tài khoản.
+Xem [backend tài khoản](accounts-backend.md) để chuẩn bị schema và cấp quyền.
+
+## 12. Phạm vi chưa triển khai
+
+Thiết kế chưa bổ sung vé, thanh toán online, sự kiện lặp,
 nhiều đợt giải ngân tài trợ, mẫu email riêng, file đính kèm hoặc audit log tổng
 quát. Báo cáo được tính từ các bảng hiện có nên không cần bảng `reports`.

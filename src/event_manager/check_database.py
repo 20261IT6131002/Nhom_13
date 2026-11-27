@@ -5,7 +5,9 @@ from __future__ import annotations
 import sys
 
 from event_manager.config import ConfigurationError, load_database_config
-from event_manager.database import DatabaseClient, DatabaseError
+from event_manager.database import (
+    EXPECTED_TABLE_COUNT, DatabaseClient, DatabaseError,
+)
 
 
 def _configure_console_encoding() -> None:
@@ -55,7 +57,7 @@ def main() -> int:
             )
         return 3
 
-    print("Database có đúng tên 9 bảng theo schema SQL.")
+    print(f"Database có đúng tên {EXPECTED_TABLE_COUNT} bảng theo schema SQL.")
     return 0
 
 

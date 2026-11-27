@@ -10,7 +10,7 @@ from typing import Any, Iterator
 from event_manager.config import DatabaseConfig
 
 
-EXPECTED_TABLE_NAMES = frozenset({
+LEGACY_TABLE_NAMES = frozenset({
     "attendees",
     "email_logs",
     "events",
@@ -21,6 +21,7 @@ EXPECTED_TABLE_NAMES = frozenset({
     "sponsorships",
     "venues",
 })
+EXPECTED_TABLE_NAMES = LEGACY_TABLE_NAMES | {"accounts"}
 EXPECTED_TABLE_COUNT = len(EXPECTED_TABLE_NAMES)
 
 AUTHENTICATION_ERROR_CODES = frozenset({1044, 1045})

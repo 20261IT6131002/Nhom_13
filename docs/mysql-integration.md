@@ -1,5 +1,9 @@
 # Kiểm thử tích hợp MySQL cho Venues
 
+Từ Phase 1L.1, runner yêu cầu đủ 10 bảng. Dùng
+[hướng dẫn migration tài khoản](accounts-backend.md) để nâng cấp database
+test đã có chín bảng. Kết quả 16 test bên dưới là mốc bàn giao trước đây.
+
 ## Trạng thái bàn giao
 
 Đã có 16 integration test và bộ kiểm tra an toàn bằng mock. Ngày 17/11/2026,

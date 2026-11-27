@@ -73,3 +73,12 @@ class AttendeeRepository:
             cursor.execute(
                 "DELETE FROM attendees WHERE attendee_id = %s", (attendee_id,)
             )
+
+    def update_profile(
+        self, attendee_id: int, full_name: str, phone: str | None,
+    ) -> None:
+        with closing(self._connection.cursor()) as cursor:
+            cursor.execute(
+                "UPDATE attendees SET full_name = %s, phone = %s "
+                "WHERE attendee_id = %s", (full_name, phone, attendee_id),
+            )

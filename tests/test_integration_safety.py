@@ -26,6 +26,7 @@ from mysql_support import (  # noqa: E402
 )
 from prepare_test_database import (  # noqa: E402
     build_test_grants,
+    build_test_migration,
     build_test_schema,
 )
 import run_integration_tests as runner  # noqa: E402
@@ -185,9 +186,24 @@ class IntegrationSafetyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_test_schema("CREATE DATABASE `event_management`;")
 
+    def test_migration_generation_targets_test_only_and_preserves_create(self):
+        migration = (PROJECT_ROOT / "sql/002_create_accounts.sql").read_text(
+            encoding="utf-8",
+        )
+        generated = build_test_migration(migration)
+        self.assertEqual(
+            generated, "USE `event_management_test`;\n\n" + migration.strip() + "\n",
+        )
+        with self.assertRaises(ValueError):
+            build_test_migration(migration + "ALTER TABLE attendees ADD x INT;")
+
     def test_grant_script_only_targets_exact_test_tables(self) -> None:
         statements = build_test_grants().splitlines()
-        self.assertEqual(len(statements), 9)
+        self.assertEqual(len(statements), 10)
+        self.assertEqual(
+            {statement.split("`.`")[1].split("`")[0] for statement in statements},
+            EXPECTED_TABLE_NAMES,
+        )
         for statement in statements:
             self.assertIn("ON `event_management_test`.`", statement)
             self.assertNotIn(".*", statement)

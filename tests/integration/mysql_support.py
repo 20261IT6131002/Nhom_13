@@ -70,7 +70,7 @@ def validate_grants(statements: list[str]) -> None:
         granted_scopes.add(scope)
     if granted_scopes != allowed_scopes:
         raise TestDatabaseSafetyError(
-            "Tài khoản test chưa đủ quyền trên 9 bảng."
+            "Tài khoản test chưa đủ quyền trên 10 bảng."
         )
 
 
