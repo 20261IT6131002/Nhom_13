@@ -9,6 +9,9 @@ import tkinter as tk
 from tkinter import messagebox
 from weakref import WeakKeyDictionary
 
+from event_manager.account import AccountStateError
+from event_manager.auth_service import SESSION_ACCESS_ERRORS
+
 
 _active_writes: WeakKeyDictionary[tk.Misc, set[threading.Thread]] = (
     WeakKeyDictionary()
@@ -17,6 +20,20 @@ _active_writes: WeakKeyDictionary[tk.Misc, set[threading.Thread]] = (
 
 def has_active_writes(root: tk.Tk) -> bool:
     return any(thread.is_alive() for thread in _active_writes.get(root, ()))
+
+
+def _handle_session_error(widget: tk.Misc, error: Exception) -> bool:
+    if not isinstance(error, SESSION_ACCESS_ERRORS) or isinstance(
+        error, AccountStateError,
+    ):
+        return False
+    while widget is not None:
+        handler = getattr(widget, "on_session_error", None)
+        if handler is not None:
+            handler(error)
+            return True
+        widget = widget.master
+    return False
 
 
 def request_window_close(
@@ -108,7 +125,7 @@ def run_async(
         widget.unbind("<Destroy>", destroy_handler)
         if success:
             on_success(payload)
-        else:
+        elif not _handle_session_error(widget, payload):
             on_error(payload)
 
     destroy_handler = widget.bind("<Destroy>", cancel_poll, add="+")

@@ -1,12 +1,15 @@
 # Nhom_13
 Ứng dụng Quản lý Sự kiện với Tkinter và MySQL
 
-## Trạng thái hiện tại - Phase 1J.3
+## Trạng thái hiện tại - Phase 1L.3
 
-Phase 1L.2 mở ứng dụng tại màn hình đăng nhập. Admin vào Dashboard
-hiện có. User vào màn hình tài khoản với các chức năng sự kiện còn
-đang phát triển. Xem [tài liệu tài khoản](docs/accounts-backend.md)
-để chuẩn bị schema và xem cách quản lý phiên.
+Ứng dụng mở tại màn hình đăng nhập. Admin vào Dashboard và có mục
+Quản lý tài khoản để tìm kiếm, lọc, xem chi tiết, khóa và mở khóa.
+Các API nghiệp vụ quản trị kiểm tra phiên và quyền Admin trước khi
+thực thi. User có thể quản lý hồ sơ và mật khẩu cá nhân. Chức năng
+tham gia sự kiện của User đang phát triển.
+Xem [tài liệu tài khoản](docs/accounts-backend.md) và
+[ma trận phân quyền](docs/authorization.md).
 
 Ứng dụng có bộ khung desktop bằng Tkinter/ttk, thanh điều hướng và lớp kết nối
 MySQL. Lệnh kiểm tra database đọc cấu hình, kết nối server và đối chiếu tên các
@@ -73,8 +76,9 @@ Hoặc, sau khi đã kích hoạt môi trường ảo:
 python main.py
 ```
 
-Cửa sổ chính sẽ hiển thị các mục Tổng quan, Sự kiện, Địa điểm, Người tham dự,
-Đăng ký / Check-in, Quản lý chi phí, Quản lý tài trợ và Quản lý email.
+Sau khi đăng nhập Admin, cửa sổ chính hiển thị các mục Tổng quan, Sự kiện,
+Địa điểm, Người tham dự, Đăng ký / Check-in, Quản lý chi phí, Quản lý tài trợ,
+Quản lý email và Quản lý tài khoản.
 
 ## Cấu hình kết nối MySQL
 

@@ -2,8 +2,11 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from datetime import datetime, timedelta
+from decimal import Decimal
 from threading import Barrier
 import unittest
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from event_manager.account import (
@@ -16,10 +19,18 @@ from event_manager.attendee import (
 )
 from event_manager.attendee_service import AttendeeService
 from event_manager.auth_service import AuthService, bootstrap_first_admin
+from event_manager.authorization import AdminAccounts, build_admin_services
 from event_manager.database import (
     DatabaseDuplicateError, DatabaseError, EXPECTED_TABLE_NAMES,
 )
+from event_manager.email_log import EmailContent
+from event_manager.email_service import EmailService
+from event_manager.event import EventInput
+from event_manager.expense import ExpenseCategoryInput, ExpenseInput
 from event_manager.passwords import hash_password
+from event_manager.registration_repository import RegistrationRepository
+from event_manager.sponsorship import SponsorInput, SponsorshipInput
+from event_manager.venue import VenueInput
 from mysql_support import TestDatabaseClient
 
 
@@ -27,15 +38,17 @@ PASSWORD = "Mật khẩu chỉ dùng trong test  "
 NEW_PASSWORD = "Mật khẩu đã đổi trong test"
 
 
-class AccountIntegrationTests(unittest.TestCase):
+class AccountFixture:
     database: TestDatabaseClient | None = None
 
     @classmethod
     def setUpClass(cls):
+        super().setUpClass()
         if cls.database is None:
             raise unittest.SkipTest("Dùng python run_all_tests.py.")
 
     def setUp(self):
+        super().setUp()
         self.prefix = f"account_it_{uuid4().hex}_"
         self.auth = AuthService(self.database)
         self.attendees = AttendeeService(self.database)
@@ -71,6 +84,155 @@ class AccountIntegrationTests(unittest.TestCase):
             self.database, username, username + "@example.invalid",
             username, PASSWORD, PASSWORD,
         )
+
+
+class AccountIntegrationTests(AccountFixture, unittest.TestCase):
+    def _remove_business_fixtures(self):
+        params = (len(self.prefix), self.prefix)
+        with self.database.transaction() as connection:
+            with closing(connection.cursor()) as cursor:
+                for table in ("email_logs", "registrations", "expenses", "sponsorships"):
+                    cursor.execute(
+                        f"DELETE child FROM {table} child "
+                        "JOIN events e ON e.event_id = child.event_id "
+                        "WHERE LEFT(e.title, %s) = %s", params,
+                    )
+                for table, column in (
+                    ("events", "title"), ("venues", "name"),
+                    ("expense_categories", "name"), ("sponsors", "name"),
+                ):
+                    cursor.execute(
+                        f"DELETE FROM {table} WHERE LEFT({column}, %s) = %s",
+                        params,
+                    )
+
+    def test_protected_admin_pipeline_and_user_denials_on_mysql(self):
+        self.addCleanup(self._remove_business_fixtures)
+        admin = self.admin("owner")
+        user, other = self.register("user"), self.register("other")
+        admin_token = self.auth.login(admin.username, PASSWORD).token
+        user_token = self.auth.login(user.username, PASSWORD).token
+        permitted = build_admin_services(self.database, self.auth, admin_token)
+        denied = build_admin_services(self.database, self.auth, user_token)
+        venue = permitted["venue_service"].create_venue(VenueInput(
+            self.prefix + "hall", "Phòng kiểm thử", 25,
+        ))
+        start = datetime.now().replace(microsecond=0) + timedelta(minutes=15)
+        event_data = EventInput(
+            venue.venue_id, self.prefix + "event", start,
+            start + timedelta(hours=2), budget=Decimal("543.21"),
+        )
+        event = permitted["event_service"].create_event(event_data, status="scheduled")
+        event_id = event.event_id
+        category = permitted["expense_category_service"].create_category(
+            ExpenseCategoryInput(self.prefix + "category"),
+        )
+        sponsor = permitted["sponsor_service"].create_sponsor(
+            SponsorInput(self.prefix + "sponsor"),
+        )
+        expense = ExpenseInput(
+            event_id, category.category_id, "Chi phí kiểm thử",
+            Decimal("45.67"), start.date(),
+        )
+        sponsorship = SponsorshipInput(event_id, sponsor.sponsor_id, Decimal("2.34"))
+        with self.database.transaction() as connection:
+            reg_id = RegistrationRepository(connection).create(
+                event_id, other.attendee_id, start - timedelta(hours=1), None,
+            )
+
+        self.assertTrue(permitted["dashboard_service"].get_event_report(event_id))
+        self.assertEqual(
+            permitted["attendee_service"].get_attendee(other.attendee_id).email,
+            other.email,
+        )
+        self.assertEqual(
+            AdminAccounts(self.auth, admin_token).get_account(user.account_id), user,
+        )
+        sender = Mock()
+        content = EmailContent("Kiểm thử quyền", "Nội dung kiểm thử")
+        events, regs = denied["event_service"], denied["registration_service"]
+        email = denied["email_service"]
+        accounts = AdminAccounts(self.auth, user_token)
+        with patch.object(EmailService, "_sender_for_request", return_value=sender) as sender_for:
+            for operation, args in (
+                (denied["dashboard_service"].get_overview, ()),
+                (denied["dashboard_service"].get_event_report, (event_id,)),
+                (denied["attendee_service"].list_attendees, ()),
+                (denied["attendee_service"].get_attendee, (other.attendee_id,)),
+                (events.update_event, (event_id, event_data)),
+                (events.delete_event, (event_id,)),
+                (regs.check_in, (event_id, other.attendee_id)),
+                (regs.cancel_registration, (reg_id,)),
+                (denied["expense_service"].create_expense, (expense,)),
+                (denied["sponsorship_service"].create_sponsorship, (sponsorship,)),
+                (email.send_email, (event_id, other.attendee_id, "invitation", content)),
+                (email.send_batch, (event_id, [other.attendee_id], "invitation", content)),
+                (accounts.list_accounts, ()),
+                (accounts.get_account, (other.account_id,)),
+                (accounts.set_account_active, (other.account_id, False)),
+            ):
+                with self.assertRaises(PermissionDeniedError):
+                    operation(*args)
+            sender_for.assert_not_called()
+            self.assertEqual(sender.mock_calls, [])
+
+        with self.database.connection() as connection:
+            with closing(connection.cursor()) as cursor:
+                cursor.execute(
+                    "SELECT title, budget, status FROM events WHERE event_id=%s",
+                    (event_id,),
+                )
+                self.assertEqual(cursor.fetchone(), (event_data.title, Decimal("543.21"), "scheduled"))
+                cursor.execute(
+                    "SELECT status, check_in_at FROM registrations WHERE registration_id=%s",
+                    (reg_id,),
+                )
+                self.assertEqual(cursor.fetchone(), ("registered", None))
+                cursor.execute("SELECT is_active FROM accounts WHERE account_id=%s", (other.account_id,))
+                self.assertEqual(cursor.fetchone(), (1,))
+                for table in ("email_logs", "expenses", "sponsorships"):
+                    cursor.execute(f"SELECT COUNT(*) FROM {table} WHERE event_id=%s", (event_id,))
+                    self.assertEqual(cursor.fetchone(), (0,))
+        self.assertEqual(
+            permitted["expense_service"].create_expense(expense).amount, expense.amount,
+        )
+        self.assertEqual(
+            permitted["sponsorship_service"].create_sponsorship(sponsorship).amount,
+            sponsorship.amount,
+        )
+
+    def test_revoked_admin_tokens_never_reopen_protected_services(self):
+        owner = self.admin("owner")
+        name = self.prefix + "peer"
+        with self.database.transaction() as connection:
+            target_id = AccountRepository(connection).create(
+                name, name + "@example.invalid", hash_password(PASSWORD),
+                role="admin", attendee_id=None, display_name="Admin kiểm thử",
+            )
+        actor = AdminAccounts(self.auth, self.auth.login(owner.username, PASSWORD).token)
+        external = AuthService(self.database)
+        token = external.login(name, PASSWORD).token
+        dashboard = build_admin_services(self.database, external, token)["dashboard_service"]
+        self.assertTrue(dashboard.get_overview())
+        with self.assertRaises(PermissionDeniedError):
+            actor.set_account_active(owner.account_id, False)
+        self.assertFalse(actor.set_account_active(target_id, False).is_active)
+        with self.assertRaises(SessionExpiredError):
+            dashboard.get_overview()
+        with self.assertRaises(AuthenticationError):
+            external.login(name, PASSWORD)
+        with self.assertRaises(PermissionDeniedError):
+            actor.set_account_active(owner.account_id, False)
+        self.assertTrue(actor.set_account_active(target_id, True).is_active)
+        with self.assertRaises(SessionExpiredError):
+            dashboard.get_overview()
+        new_token = external.login(name, PASSWORD).token
+        second = build_admin_services(self.database, external, new_token)["dashboard_service"]
+        self.assertTrue(second.get_overview())
+        another = self.auth.login(name, PASSWORD)
+        self.auth.change_password(another.token, PASSWORD, NEW_PASSWORD, NEW_PASSWORD)
+        with self.assertRaises(SessionExpiredError):
+            second.get_overview()
 
     def test_migrated_schema_and_key_constraints(self):
         self.assertEqual(

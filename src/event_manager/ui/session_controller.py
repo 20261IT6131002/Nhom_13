@@ -10,7 +10,7 @@ from event_manager.account import (
     AccountValidationError, AuthenticationError, LoginSession,
     PermissionDeniedError, SessionExpiredError,
 )
-from event_manager.auth_service import AuthService, LOGIN_ERROR
+from event_manager.auth_service import AuthService, LOGIN_ERROR, SESSION_UNVERIFIED
 from event_manager.config import ConfigurationError
 from event_manager.database import DatabaseClient
 from event_manager.ui.theme import setup_theme
@@ -24,7 +24,6 @@ from event_manager.ui.worker import (
 
 SESSION_CHECK_MS = 30_000
 SESSION_ENDED = "Phiên đã hết hiệu lực. Vui lòng đăng nhập lại."
-SESSION_UNVERIFIED = "Không thể xác minh phiên. Vui lòng thử đăng nhập lại."
 ACCOUNT_SCHEMA_MISSING = (
     "Cơ sở dữ liệu chưa có bảng tài khoản. Hãy nhờ quản trị viên "
     "chuẩn bị schema rồi thử lại."
@@ -250,15 +249,22 @@ class SessionController:
         self.account = account
         if account.role == "admin":
             session = self.session
+            assert session is not None and self.auth is not None
 
             def authorize(go: Callable[[], None]) -> None:
                 if self.session is session and self.screen is view:
                     self._navigate(lambda _: go())
 
+            def session_failed(error: Exception) -> None:
+                if self.session is session and self.screen is view:
+                    self._end_session(self._session_error(error))
+
             view = self.make_admin(
                 self.root, self.database, account=account,
+                auth=self.auth, session_token=session.token,
                 on_profile=self.open_profile, on_logout=self.logout,
                 authorize_navigation=authorize,
+                on_session_error=session_failed,
             )
             self._show("admin", view)
         else:

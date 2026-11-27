@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime
 from getpass import GetPassWarning
+from inspect import getmembers, isfunction
 from io import StringIO
 import sys
 from threading import Event
@@ -18,8 +19,12 @@ from event_manager.account import (
     PermissionDeniedError, SessionExpiredError,
 )
 from event_manager.account_repository import AccountCredentials
-from event_manager.auth_service import AuthService, bootstrap_first_admin
-from event_manager.database import DatabaseDuplicateError
+from event_manager.app import _make_admin
+from event_manager.auth_service import (
+    AuthService, IDLE_TIMEOUT, SessionVerificationError, bootstrap_first_admin,
+)
+from event_manager.authorization import ADMIN_SERVICES, AdminAccounts, build_admin_services
+from event_manager.database import DatabaseDuplicateError, DatabaseUnavailableError
 from event_manager.passwords import DUMMY_HASH, hash_password, verify_password
 
 
@@ -143,6 +148,164 @@ class AuthServiceTests(TestCase):
             " Abc ", self.account.email, self.account.full_name,
             PASSWORD, PASSWORD,
         )
+
+    def _admin_login(self):
+        self.record = replace(self.record, role="admin", attendee_id=None)
+        self.account = replace(self.account, role="admin", attendee_id=None)
+        self.accounts.find_login.return_value = self.record
+        self.accounts.credentials.return_value = self.record
+        self.accounts.get.return_value = self.account
+        return self.service.login(self.account.username, PASSWORD)
+
+    def _mock_domain_operations(self):
+        operations = {}
+        for key, service_type, registered in ADMIN_SERVICES:
+            methods = {
+                name for name, _ in getmembers(service_type, isfunction)
+                if not name.startswith("_")
+            }
+            self.assertEqual(set(registered), methods, key)
+            operations[key] = {
+                name: self.enterContext(patch.object(service_type, name))
+                for name in methods
+            }
+        return operations
+
+    def test_all_admin_methods_verify_then_forward_only_for_admin(self):
+        operations = self._mock_domain_operations()
+        token = self._admin_login().token
+        protected = build_admin_services(self.database, self.service, token)
+        with patch.object(
+            self.service, "require_session", wraps=self.service.require_session,
+        ) as check:
+            for key, service in protected.items():
+                self.assertEqual(set(vars(service)), set(operations[key]))
+                for method, core in operations[key].items():
+                    with self.subTest(service=key, method=method):
+                        core.side_effect = lambda *_args, **_kwargs: (
+                            check.assert_called_once_with(
+                                token, role="admin", touch=False,
+                            ) or core.return_value
+                        )
+                        self.assertIs(
+                            getattr(service, method)(123, marker=True),
+                            core.return_value,
+                        )
+                        core.assert_called_once_with(123, marker=True)
+                        check.reset_mock()
+        self.database.transaction.assert_not_called()
+
+    def test_every_admin_endpoint_denies_missing_unknown_user_and_db_failure(self):
+        operations = self._mock_domain_operations()
+        user = self.service.login(self.account.username, PASSWORD)
+        admin = self._admin_login()
+        for token, record, exception in (
+            (None, self.record, SessionExpiredError),
+            ("", self.record, SessionExpiredError),
+            ("unknown", self.record, SessionExpiredError),
+            (user.token, replace(self.record, role="user"), PermissionDeniedError),
+            (admin.token, DatabaseUnavailableError("private"), SessionVerificationError),
+        ):
+            self.accounts.get.reset_mock()
+            self.accounts.credentials.side_effect = (
+                record if isinstance(record, Exception) else None
+            )
+            self.accounts.credentials.return_value = record
+            protected = build_admin_services(self.database, self.service, token)
+            for key, service in protected.items():
+                for method, core in operations[key].items():
+                    with self.subTest(service=key, method=method, error=exception):
+                        with self.assertRaises(exception) as raised:
+                            getattr(service, method)(role="admin", account_id=9)
+                        self.assertNotIn("private", str(raised.exception))
+                        core.assert_not_called()
+            api = AdminAccounts(self.service, token)
+            for method, args, kwargs in (
+                (api.list_accounts, (), {"role": "admin"}),
+                (api.get_account, (9,), {}),
+                (api.set_account_active, (9, False), {}),
+            ):
+                with self.assertRaises(exception):
+                    method(*args, **kwargs)
+            self.accounts.get.assert_not_called()
+            self.accounts.list_accounts.assert_not_called()
+            self.accounts.set_active.assert_not_called()
+        self.database.transaction.assert_not_called()
+
+    def test_bound_business_api_does_not_extend_idle_session(self):
+        token = self._admin_login().token
+        protected = build_admin_services(self.database, self.service, token)
+        with patch("event_manager.venue_service.VenueRepository") as repository:
+            venue_list = repository.return_value.list_venues
+            self.now = IDLE_TIMEOUT - 1
+            protected["venue_service"].list_venues()
+            self.now = IDLE_TIMEOUT
+            with self.assertRaises(SessionExpiredError):
+                protected["venue_service"].list_venues()
+            venue_list.assert_called_once()
+
+    def test_production_factory_injects_only_session_bound_services(self):
+        operations = self._mock_domain_operations()
+        user = self.service.login(self.account.username, PASSWORD)
+        with patch("event_manager.app.MainWindow") as window:
+            _make_admin(None, self.database, auth=self.service, session_token=user.token)
+            _, kwargs = window.call_args
+        account_service = kwargs.pop("account_service")
+        self.assertEqual(set(operations), kwargs.keys())
+        self.assertEqual(len(kwargs), 10)
+        for key, api in kwargs.items():
+            name = next(iter(operations[key]))
+            with self.assertRaises(PermissionDeniedError):
+                getattr(api, name)()
+            operations[key][name].assert_not_called()
+        with self.assertRaises(PermissionDeniedError):
+            account_service.list_accounts(role="admin")
+
+    def test_work_submitted_before_revocation_is_denied_when_it_starts(self):
+        token = self._admin_login().token
+        core = self.enterContext(patch(
+            "event_manager.email_service.EmailService.send_batch",
+        ))
+        task = build_admin_services(self.database, self.service, token)["email_service"]
+        ready, start = Event(), Event()
+
+        def work():
+            ready.set()
+            if not start.wait(5):
+                raise TimeoutError
+            return task.send_batch(1, [2], "invitation", None)
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(work)
+            try:
+                self.assertTrue(ready.wait(5))
+                self.service.logout(token)
+            finally:
+                start.set()
+            with self.assertRaises(SessionExpiredError):
+                future.result(5)
+        core.assert_not_called()
+
+    def test_logout_during_account_read_denies_inflight_verification(self):
+        token = self._admin_login().token
+        ready, finish = Event(), Event()
+
+        def get_profile(_account_id):
+            ready.set()
+            if not finish.wait(5):
+                raise TimeoutError
+            return self.account
+
+        self.accounts.get.side_effect = get_profile
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(self.service.require_session, token)
+            try:
+                self.assertTrue(ready.wait(5))
+                self.service.logout(token)
+            finally:
+                finish.set()
+            with self.assertRaises(SessionExpiredError):
+                future.result(5)
 
     def test_registration_reuses_transaction_and_hides_credentials(self):
         self.assertEqual(self.register(), self.account)

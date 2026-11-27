@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from event_manager.auth_service import SESSION_ACCESS_ERRORS
+
 import tkinter as tk
 from tkinter import ttk, messagebox
 from typing import Final
@@ -406,6 +408,8 @@ class RegistrationView(ttk.Frame):
                 try:
                     events = self._event_service.list_events()
                     events_map = {e.event_id: e for e in events}
+                except SESSION_ACCESS_ERRORS:
+                    raise
                 except Exception:
                     unavailable.append("tên sự kiện")
 
@@ -414,6 +418,8 @@ class RegistrationView(ttk.Frame):
                 try:
                     attendees = self._attendee_service.list_attendees()
                     attendees_map = {a.attendee_id: a for a in attendees}
+                except SESSION_ACCESS_ERRORS:
+                    raise
                 except Exception:
                     unavailable.append("tên người tham dự")
 
@@ -423,6 +429,8 @@ class RegistrationView(ttk.Frame):
                     checked_in_cnt = (
                         self._registration_service.count_checked_in(event_id)
                     )
+                except SESSION_ACCESS_ERRORS:
+                    raise
                 except Exception:
                     unavailable.append("số check-in")
 

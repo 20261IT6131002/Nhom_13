@@ -53,5 +53,9 @@ class PermissionDeniedError(AccountError):
     """Tài khoản không có quyền thực hiện thao tác."""
 
 
+class AccountStateError(PermissionDeniedError):
+    """Thao tác khóa vi phạm quy tắc bảo vệ tài khoản Admin."""
+
+
 class AccountNotFoundError(AccountError):
     """Không tìm thấy tài khoản."""

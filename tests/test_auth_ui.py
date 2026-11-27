@@ -10,6 +10,7 @@ from event_manager.account import (
     LoginSession, PermissionDeniedError, SessionExpiredError,
 )
 from event_manager.auth_service import AuthService, LOGIN_ERROR
+from event_manager.authorization import AdminAccounts
 from event_manager.config import ConfigurationError
 from event_manager.database import (
     DatabaseInfo, DatabaseUnavailableError, EXPECTED_TABLE_NAMES,
@@ -18,6 +19,7 @@ from event_manager.database import (
 from event_manager.ui import session_controller
 from event_manager.ui.main_window import MainWindow
 from event_manager.ui.session_controller import SessionController
+from event_manager.ui.views.account_view import AccountView
 from event_manager.ui.views.auth_view import AccountForm, MASK, UserHome
 from event_manager.ui.views.dashboard_view import DashboardView
 from event_manager.ui.worker import has_active_writes, run_async
@@ -50,9 +52,12 @@ class AuthWidgetTests(TkGuiCase):
         self.db.inspect.return_value = schema()
         self.connect = Mock(return_value=self.db)
         self.patch_mock(session_controller, "AuthService", return_value=self.auth)
-        self.admin_factory = Mock(
-            side_effect=lambda master, _db, **kwargs: MainWindow(master, **kwargs),
-        )
+        def make_admin(master, _db, *, auth, session_token, **kwargs):
+            return MainWindow(
+                master, account_service=AdminAccounts(auth, session_token), **kwargs,
+            )
+
+        self.admin_factory = Mock(side_effect=make_admin)
 
     def open(self):
         self.ui = SessionController(self.root, self.connect, self.admin_factory)
@@ -151,6 +156,61 @@ class AuthWidgetTests(TkGuiCase):
         self.assertEqual(self.ui.page, "login")
         self.admin_factory.assert_not_called()
         self.auth.logout.assert_called_once_with("widget-token")
+
+    def test_account_navigation_role_access_and_central_session_expiry(self):
+        self.auth.list_accounts.return_value = [USER, ADMIN]
+        self.open()
+        self.sign_in(ADMIN)
+        window = self.ui.screen
+        window._navigation_buttons["accounts"].invoke()
+        self.wait_for(
+            lambda: isinstance(window._content_panel.winfo_children()[0], AccountView),
+            "mở quản lý tài khoản",
+        )
+        page = window._content_panel.winfo_children()[0]
+        self.wait_for(lambda: len(page.tree.get_children()) == 2, "tải tài khoản")
+        self.auth.list_accounts.assert_called_once_with(
+            "widget-token", search="", role=None, is_active=None,
+        )
+        self.auth.get_account.side_effect = SessionExpiredError(PRIVATE)
+        page.tree.selection_set(str(USER.account_id))
+        self.root.update()
+        page.detail_button.invoke()
+        self.wait_page("login")
+        self.assertFalse(page.winfo_exists())
+        self.assertFalse(window.winfo_exists())
+        self.assertIn("Phiên đã hết hiệu lực", self.ui.screen.message.cget("text"))
+        self.assertNotIn(PRIVATE, self.ui.screen.message.cget("text"))
+        self.sign_in(USER)
+        self.assertIsInstance(self.ui.screen, UserHome)
+        self.assertNotIn("Quản lý tài khoản", self.ui.screen.buttons)
+        self.admin_factory.assert_called_once()
+
+    def test_late_account_load_after_logout_cannot_replace_next_screen(self):
+        started, finish, done = Event(), Event(), Event()
+        self.addCleanup(finish.set)
+
+        def list_accounts(*_args, **_kwargs):
+            started.set()
+            if not finish.wait(5):
+                raise TimeoutError
+            done.set()
+            raise SessionExpiredError(PRIVATE)
+
+        self.auth.list_accounts.side_effect = list_accounts
+        self.open()
+        self.sign_in(ADMIN)
+        window = self.ui.screen
+        window._navigation_buttons["accounts"].invoke()
+        self.wait_for(started.is_set, "worker cũ bắt đầu")
+        self.button("Đăng xuất").invoke()
+        self.wait_page("login")
+        self.sign_in(USER)
+        finish.set()
+        self.wait_for(done.is_set, "worker cũ kết thúc")
+        self.assertFalse(window.winfo_exists())
+        self.assertIsInstance(self.ui.screen, UserHome)
+        self.assertEqual(self.ui.account, USER)
 
     def test_login_errors_safe_and_auth_kept_across_public_screens(self):
         self.open()

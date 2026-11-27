@@ -8,6 +8,7 @@ from tkinter import ttk
 from typing import Final
 
 from event_manager.account import Account
+from event_manager.authorization import AdminAccounts
 from event_manager.attendee_service import AttendeeService
 from event_manager.dashboard_service import DashboardService
 from event_manager.email_service import EmailService
@@ -29,6 +30,7 @@ from event_manager.ui.theme import (
     COLOR_WARNING,
     setup_theme,
 )
+from event_manager.ui.views.account_view import AccountView
 from event_manager.ui.views.attendee_view import AttendeeView
 from event_manager.ui.views.dashboard_view import DashboardView
 from event_manager.ui.views.email_view import EmailView
@@ -80,9 +82,11 @@ class MainWindow(ttk.Frame):
         email_service: EmailService | None = None,
         dashboard_service: DashboardService | None = None,
         account: Account | None = None,
+        account_service: AdminAccounts | None = None,
         on_profile: Callable[[], None] | None = None,
         on_logout: Callable[[], None] | None = None,
         authorize_navigation: Callable[[Callable[[], None]], None] | None = None,
+        on_session_error: Callable[[Exception], None] | None = None,
     ) -> None:
         super().__init__(master, style="App.TFrame")
         self._venue_service = venue_service
@@ -97,12 +101,16 @@ class MainWindow(ttk.Frame):
         self._dashboard_service = dashboard_service
         self._service_error = service_error
         self._account = account
+        self._account_service = account_service
         self._on_profile = on_profile
         self._on_logout = on_logout
         self._authorize_navigation = authorize_navigation
+        self.on_session_error = on_session_error
 
         self._navigation_buttons: dict[str, ttk.Button] = {}
         self._page_titles = dict(NAVIGATION_ITEMS)
+        if account_service is not None and account is not None and account.role == "admin":
+            self._page_titles["accounts"] = "Quản lý tài khoản"
         self._content_panel: ttk.Frame
         self._status_var = tk.StringVar()
 
@@ -141,7 +149,7 @@ class MainWindow(ttk.Frame):
         sidebar.grid_propagate(False)
 
         brand_panel = ttk.Frame(
-            sidebar, style="Sidebar.TFrame", padding=(20, 24)
+            sidebar, style="Sidebar.TFrame", padding=(20, 16)
         )
         brand_panel.pack(fill=tk.X)
         ttk.Label(
@@ -154,13 +162,14 @@ class MainWindow(ttk.Frame):
         ).pack(anchor=tk.W, pady=(4, 0))
 
         navigation_panel = ttk.Frame(sidebar, style="Sidebar.TFrame")
-        navigation_panel.pack(fill=tk.X, pady=(14, 0))
+        navigation_panel.pack(fill=tk.X, pady=(8, 0))
 
-        for page_key, title in NAVIGATION_ITEMS:
+        for page_key, title in self._page_titles.items():
             button = ttk.Button(
                 navigation_panel,
                 text=title,
                 style="Navigation.TButton",
+                padding=(18, 8),
                 command=lambda key=page_key: self.show_page(key),
                 cursor="hand2",
             )
@@ -285,6 +294,12 @@ class MainWindow(ttk.Frame):
             self._render_sponsors_page()
         elif page_key == "email":
             self._render_email_page()
+        elif page_key == "accounts":
+            assert self._account is not None and self._account_service is not None
+            AccountView(
+                self._content_panel, self._account_service,
+                self._account.account_id,
+            ).pack(fill=tk.BOTH, expand=True)
         else:
             view = DashboardView(
                 self._content_panel, self._dashboard_service, self._event_service,

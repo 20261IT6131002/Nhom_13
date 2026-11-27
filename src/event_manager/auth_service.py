@@ -10,7 +10,7 @@ from time import monotonic
 
 from event_manager.account import (
     Account, AccountConflictError, AccountNotFoundError, AccountRole,
-    AccountValidationError, AuthenticationError, LoginSession,
+    AccountStateError, AccountValidationError, AuthenticationError, LoginSession,
     PermissionDeniedError, SessionExpiredError,
 )
 from event_manager.account_repository import (
@@ -19,7 +19,7 @@ from event_manager.account_repository import (
 from event_manager.attendee import AttendeeInput, AttendeeValidationError
 from event_manager.attendee_repository import AttendeeRepository
 from event_manager.attendee_service import validate_attendee_input
-from event_manager.database import DatabaseClient, DatabaseDuplicateError
+from event_manager.database import DatabaseClient, DatabaseDuplicateError, DatabaseError
 from event_manager.passwords import (
     DUMMY_HASH, FORMAT, hash_password, verify_password,
 )
@@ -29,6 +29,7 @@ from event_manager.venue_service import MAX_UNSIGNED_INT
 USERNAME = re.compile(r"[a-z0-9][a-z0-9._-]{2,49}", re.ASCII)
 LOGIN_ERROR = "Thông tin đăng nhập không hợp lệ hoặc chưa thể đăng nhập."
 SESSION_ERROR = "Phiên đã hết hiệu lực. Vui lòng đăng nhập lại."
+SESSION_UNVERIFIED = "Không thể xác minh phiên. Vui lòng thử đăng nhập lại."
 CONFLICT = (
     "Tên đăng nhập hoặc email chưa thể sử dụng. Hãy liên hệ Ban tổ chức."
 )
@@ -38,6 +39,15 @@ FAILURE_WINDOW = 5 * 60
 FAILURE_LIMIT = 5
 RETRY_DELAY = 30
 MAX_ATTEMPT_KEYS = 1024
+
+
+class SessionVerificationError(DatabaseError):
+    """Không đọc được trạng thái phiên từ MySQL."""
+
+
+SESSION_ACCESS_ERRORS = (
+    SessionExpiredError, PermissionDeniedError, SessionVerificationError,
+)
 
 
 @dataclass(slots=True)
@@ -252,15 +262,25 @@ class AuthService:
     ) -> Account:
         """Kiểm tra quyền. Dùng touch=False cho kiểm tra nền."""
         state = self._live_session(token)
-        with self._database.connection() as connection:
-            accounts = AccountRepository(connection)
-            record = accounts.credentials(state.user_id)
-            self._check_session(token, state, record, touch=touch)
-            if role is not None and state.role != role:
-                raise PermissionDeniedError(
-                    "Bạn không có quyền thực hiện thao tác."
-                )
-            return _require_account(accounts.get(state.user_id))
+        try:
+            with self._database.connection() as connection:
+                accounts = AccountRepository(connection)
+                record = accounts.credentials(state.user_id)
+                if role is not None and state.role != role:
+                    self._check_session(token, state, record, touch=False)
+                    raise PermissionDeniedError(
+                        "Bạn không có quyền thực hiện thao tác."
+                    )
+                account = accounts.get(state.user_id) if _matches(
+                    record, state,
+                ) else None
+        except DatabaseError:
+            raise SessionVerificationError(SESSION_UNVERIFIED) from None
+        self._check_session(token, state, record, touch=touch)
+        if account is None:
+            self.logout(token)
+            raise SessionExpiredError(SESSION_ERROR)
+        return account
 
     def update_profile(
         self, token: str, full_name: str, phone: str | None,
@@ -351,7 +371,7 @@ class AuthService:
         if type(is_active) is not bool:
             raise AccountValidationError("Trạng thái tài khoản không hợp lệ.")
         if account_id == state.user_id and not is_active:
-            raise PermissionDeniedError(
+            raise AccountStateError(
                 "Không thể tự khóa tài khoản của mình."
             )
         with self._database.transaction() as connection:
@@ -368,7 +388,7 @@ class AuthService:
                     not is_active and target.role == "admin"
                     and not accounts.has_admin(active_only=True)
                 ):
-                    raise PermissionDeniedError(
+                    raise AccountStateError(
                         "Cần ít nhất một Admin hoạt động."
                     )
             account = _require_account(accounts.get(account_id))

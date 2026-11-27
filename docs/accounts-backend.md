@@ -1,7 +1,8 @@
 # Backend tài khoản — Phase 1L.1
 
-Phase 1L.2 yêu cầu đăng nhập trước khi mở giao diện Admin hoặc User. Các
-service nghiệp vụ Admin hiện có sẽ tích hợp kiểm tra quyền ở Phase 1L.3.
+Phase 1L.2 yêu cầu đăng nhập trước khi mở giao diện Admin hoặc User.
+Phase 1L.3 bảo vệ các API quản trị và bổ sung màn hình quản lý tài khoản.
+Xem [kiến trúc phân quyền](authorization.md).
 Người có thể sửa client hoặc đọc credentials
 MySQL có thể bỏ qua lớp kiểm tra của ứng dụng. Môi trường máy không tin cậy
 cần backend API giữ thông tin kết nối MySQL ở server.
@@ -86,7 +87,10 @@ email hoặc xóa hồ sơ đã liên kết. Lịch sử gửi thư giữ nguyê
   cho trùng hoặc xung đột, `AuthenticationError` cho lỗi xác thực,
   `SessionExpiredError` để quay lại đăng nhập, `PermissionDeniedError`
   cho thiếu quyền và `AccountNotFoundError` khi không tìm thấy tài khoản.
-  Với `DatabaseError`, dùng thông báo an toàn và cho thử lại.
+  `AccountStateError` là một loại `PermissionDeniedError` cho quy tắc khóa
+  tài khoản. `SessionVerificationError` là một loại `DatabaseError` khi
+  không xác minh được phiên. Với lỗi truy vấn nghiệp vụ, dùng thông báo
+  an toàn và cho thử lại.
 
 ## Khởi tạo Admin
 

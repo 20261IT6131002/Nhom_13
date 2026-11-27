@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from event_manager.auth_service import SESSION_ACCESS_ERRORS
+
 from decimal import Decimal
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -341,6 +343,8 @@ class EventView(ttk.Frame):
                 try:
                     all_venues = self._venue_service.list_venues()
                     venues_map = {v.venue_id: v for v in all_venues}
+                except SESSION_ACCESS_ERRORS:
+                    raise
                 except Exception:
                     return events, None
             return events, venues_map
