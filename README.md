@@ -1,7 +1,7 @@
 # Nhom_13
 Ứng dụng Quản lý Sự kiện với Tkinter và MySQL
 
-## Trạng thái hiện tại - Phase 1L.4
+## Trạng thái hiện tại - Phase 1L.5
 
 Ứng dụng mở tại màn hình đăng nhập. Admin vào Dashboard và có mục
 Quản lý tài khoản để tìm kiếm, lọc, xem chi tiết, khóa và mở khóa.
@@ -11,6 +11,8 @@ thực thi. User có trang chủ cá nhân, có thể khám phá sự kiện cô
 Xem [cổng người tham gia](docs/user-portal.md).
 Xem [tài liệu tài khoản](docs/accounts-backend.md) và
 [ma trận phân quyền](docs/authorization.md).
+Xem [kiểm thử xác thực qua launcher](docs/authentication-e2e-testing.md)
+để biết phạm vi nghiệm thu và cách chạy lại.
 
 Ứng dụng có bộ khung desktop bằng Tkinter/ttk, thanh điều hướng và lớp kết nối
 MySQL. Lệnh kiểm tra database đọc cấu hình, kết nối server và đối chiếu tên các

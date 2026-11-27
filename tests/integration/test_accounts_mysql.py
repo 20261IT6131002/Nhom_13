@@ -316,6 +316,34 @@ class AccountIntegrationTests(AccountFixture, unittest.TestCase):
             self.auth.login(winner.email, PASSWORD).user_id, winner.account_id,
         )
 
+    def test_concurrent_registration_with_same_email_never_leaves_orphan(self):
+        barrier = Barrier(2, timeout=8)
+
+        def create(suffix):
+            barrier.wait()
+            try:
+                return self.register(suffix, email_suffix="shared")
+            except AccountConflictError:
+                return None
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(create, ("one", "two")))
+        winner, = [value for value in outcomes if value is not None]
+        email = self.prefix + "shared@example.invalid"
+        with self.database.connection() as connection:
+            with closing(connection.cursor()) as cursor:
+                cursor.execute(
+                    "SELECT a.account_id, t.attendee_id FROM attendees t "
+                    "LEFT JOIN accounts a ON a.attendee_id = t.attendee_id "
+                    "WHERE t.email = %s",
+                    (email,),
+                )
+                self.assertEqual(cursor.fetchall(), [(winner.account_id, winner.attendee_id)])
+                cursor.execute(
+                    "SELECT account_id FROM accounts WHERE email = %s", (email,),
+                )
+                self.assertEqual(cursor.fetchall(), [(winner.account_id,)])
+
     def test_linked_attendee_cannot_be_deleted_or_have_email_edited(self):
         account = self.register("keep")
         with self.assertRaises(AttendeeInUseError):

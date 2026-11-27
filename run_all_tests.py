@@ -101,6 +101,7 @@ def load_suite(group: str) -> unittest.TestSuite:
         )
     else:
         from test_accounts_gui import AccountMySQLGuiTests
+        from test_authentication_e2e import AuthenticationMySQLE2ETests
         from test_attendees_gui import AttendeeMySQLGuiTests
         from test_dashboard_gui import DashboardMySQLGuiTests
         from test_email_gui import EmailMySQLGuiTests
@@ -117,6 +118,7 @@ def load_suite(group: str) -> unittest.TestSuite:
             SponsorshipMySQLGuiTests, EmailMySQLGuiTests,
             DashboardMySQLGuiTests, AccountMySQLGuiTests,
             UserPortalMySQLGuiTests,
+            AuthenticationMySQLE2ETests,
         )
     for test_case in cases:
         test_case.database = database

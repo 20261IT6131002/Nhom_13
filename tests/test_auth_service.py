@@ -432,6 +432,18 @@ class AuthServiceTests(TestCase):
         with self.assertRaises(SessionExpiredError):
             self.service.require_session(session.token, touch=False)
 
+    def test_activity_at_last_second_extends_idle_but_expired_token_stays_expired(self):
+        session = self.service.login("abc", PASSWORD)
+        self.now = 1799
+        self.assertEqual(self.service.require_session(session.token), self.account)
+        self.now = 3598
+        self.assertEqual(
+            self.service.require_session(session.token, touch=False), self.account,
+        )
+        for self.now in (3599, 3600):
+            with self.assertRaises(SessionExpiredError):
+                self.service.require_session(session.token, touch=False)
+
     def test_database_changes_revoke_existing_session(self):
         for record in (
             replace(self.record, is_active=False),

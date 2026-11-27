@@ -5,10 +5,12 @@ from contextlib import closing
 from datetime import timedelta
 from threading import Barrier, Event
 import unittest
+from unittest.mock import patch
 
 from event_manager.account import PermissionDeniedError, SessionExpiredError
 from event_manager.authorization import AdminAccounts, build_admin_services
 from event_manager.event import EventInput, EventNotFoundError
+from event_manager.event_repository import EventRepository
 from event_manager.event_service import EventService
 from event_manager.registration import (
     RegistrationCapacityError, RegistrationDuplicateError, RegistrationNotFoundError,
@@ -18,6 +20,7 @@ from event_manager.registration_repository import RegistrationRepository
 from event_manager.registration_service import _now_vietnam
 from event_manager.user_event_service import UserEventService
 from event_manager.venue import VenueInput
+from event_manager.venue_repository import VenueRepository
 from event_manager.venue_service import VenueService
 from test_accounts_mysql import AccountFixture, PASSWORD
 
@@ -70,6 +73,66 @@ class UserPortalFixture(AccountFixture):
 
 
 class UserPortalIntegrationTests(UserPortalFixture, unittest.TestCase):
+    def test_booking_checks_time_and_status_after_waiting_for_venue_lock(self):
+        _, portal = self.portal(self.register("member"))
+        real_get = VenueRepository.get
+        for change in ("time", "status"):
+            with self.subTest(change=change):
+                event = self.event(change, capacity=1)
+                reached_lock = Event()
+
+                def observe_lock(repository, venue_id, for_update=False):
+                    if for_update and venue_id == event.venue_id:
+                        reached_lock.set()
+                    return real_get(repository, venue_id, for_update)
+
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    with self.database.transaction() as connection:
+                        VenueRepository(connection).get(event.venue_id, for_update=True)
+                        with patch.object(VenueRepository, "get", observe_lock):
+                            pending = pool.submit(portal.register_for_event, event.event_id)
+                            self.assertTrue(reached_lock.wait(8))
+                            self.assertFalse(pending.done())
+                            if change == "time":
+                                self.now = event.start_at
+                            else:
+                                EventRepository(connection).set_status(event.event_id, "cancelled")
+                    with self.assertRaises(RegistrationWindowError):
+                        pending.result(timeout=8)
+                self.assertEqual(self.registrations(event.event_id), [])
+
+    def test_cancel_and_reactivation_race_preserves_one_original_row(self):
+        user = self.register("member")
+        _, portal = self.portal(user)
+        event = self.event("cancel-race", capacity=1)
+        registration_id = portal.register_for_event(event.event_id)
+        original, = self.registrations(event.event_id)
+        barrier = Barrier(2, timeout=8)
+
+        def cancel():
+            barrier.wait()
+            return portal.cancel_my_registration(registration_id)
+
+        def reactivate():
+            barrier.wait()
+            try:
+                return portal.register_for_event(event.event_id)
+            except RegistrationDuplicateError:
+                return None
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            cancelled, reactivated = pool.submit(cancel), pool.submit(reactivate)
+            self.assertEqual(cancelled.result(timeout=8), registration_id)
+            result = reactivated.result(timeout=8)
+        if result is not None:
+            self.assertEqual(result, registration_id)
+        final, = self.registrations(event.event_id)
+        self.assertEqual(final[:2], original[:2])
+        self.assertEqual(final[3:], original[3:])
+        self.assertEqual(final[2], "cancelled" if result is None else "registered")
+        self.assertEqual(portal.get_public_event(event.event_id).remaining,
+                         1 if result is None else 0)
+
     def test_public_queries_share_boundary_and_keep_full_events(self):
         _, portal = self.portal(self.register("one"))
         expected = self.event("literal_%", capacity=1)
