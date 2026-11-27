@@ -66,6 +66,11 @@ class VenueView(ttk.Frame):
                 "Chưa kết nối cơ sở dữ liệu. Hãy kiểm tra cấu hình .env."
             )
 
+    def destroy(self) -> None:
+        super().destroy()
+        # Giải phóng biến Tcl trên luồng chính ngay khi rời màn hình.
+        del self._search_var, self._filter_var, self._count_var
+
     def _build_ui(self) -> None:
         """Xây dựng header, thanh tìm kiếm/lọc, bảng treeview và nút tác vụ."""
         self.columnconfigure(0, weight=1)
@@ -290,7 +295,8 @@ class VenueView(ttk.Frame):
 
     def refresh(self) -> None:
         """Tải lại danh sách địa điểm theo điều kiện tìm kiếm và bộ lọc."""
-        if self._service is None or self._is_loading:
+        service = self._service
+        if service is None or self._is_loading:
             return
 
         self._is_loading = True
@@ -306,8 +312,7 @@ class VenueView(ttk.Frame):
             is_active = False
 
         def task() -> list[Venue]:
-            assert self._service is not None
-            return self._service.list_venues(
+            return service.list_venues(
                 search=search_text,
                 is_active=is_active,
             )
@@ -467,7 +472,8 @@ class VenueView(ttk.Frame):
 
     def _on_toggle_active(self) -> None:
         """Chuyển đổi trạng thái Ngừng sử dụng hoặc Kích hoạt lại."""
-        if self._service is None or self._selected_venue is None:
+        service = self._service
+        if service is None or self._selected_venue is None:
             return
 
         venue = self._selected_venue
@@ -488,8 +494,7 @@ class VenueView(ttk.Frame):
         self._count_var.set(f"Đang {action_name} địa điểm...")
 
         def task() -> Venue:
-            assert self._service is not None
-            return self._service.set_active(venue.venue_id, new_status)
+            return service.set_active(venue.venue_id, new_status)
 
         def on_success(_updated: Venue) -> None:
             self._set_ui_busy(False)
@@ -520,7 +525,8 @@ class VenueView(ttk.Frame):
 
     def _on_delete(self) -> None:
         """Xóa địa điểm sau khi người dùng xác nhận."""
-        if self._service is None or self._selected_venue is None:
+        service = self._service
+        if service is None or self._selected_venue is None:
             return
 
         venue = self._selected_venue
@@ -538,8 +544,7 @@ class VenueView(ttk.Frame):
         self._count_var.set("Đang xóa địa điểm...")
 
         def task() -> None:
-            assert self._service is not None
-            self._service.delete_venue(venue.venue_id)
+            service.delete_venue(venue.venue_id)
 
         def on_success(_result: None) -> None:
             self._set_ui_busy(False)

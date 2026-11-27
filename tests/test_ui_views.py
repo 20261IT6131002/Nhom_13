@@ -369,6 +369,26 @@ class VenueViewTests(unittest.TestCase):
             self.assertEqual(self.view._filter_var.get(), FILTER_ALL)
             mock_refresh.assert_called_once()
 
+    def test_destroy_releases_venue_variables_while_refresh_is_pending(self):
+        from inspect import getclosurevars
+        from weakref import ref
+
+        with patch("event_manager.ui.views.venue_view.run_async") as queued:
+            view = VenueView(self.root, service=self.mock_service)
+            task = queued.call_args.args[1]
+            variables = (
+                ref(view._search_var), ref(view._filter_var), ref(view._count_var),
+            )
+            view.destroy()
+            for variable in variables:
+                self.assertIsNone(variable())
+            captures = getclosurevars(task).nonlocals.values()
+            self.assertFalse(any(isinstance(value, tk.Misc) for value in captures))
+            task()
+        self.mock_service.list_venues.assert_called_once_with(
+            search="", is_active=None,
+        )
+
 
 class MainWindowTests(unittest.TestCase):
     def setUp(self) -> None:

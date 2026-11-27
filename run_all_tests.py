@@ -47,11 +47,11 @@ def load_suite(group: str) -> unittest.TestSuite:
     if group == "unit":
         names = [
             path.stem for path in sorted(TESTS.glob("test_*.py"))
-            if path.stem != "test_ui_views"
+            if path.stem not in {"test_ui_views", "test_auth_ui"}
         ]
         return loader.loadTestsFromNames(names)
     if group == "gui_components":
-        return loader.loadTestsFromName("test_ui_views")
+        return loader.loadTestsFromNames(("test_ui_views", "test_auth_ui"))
     if group == "gui_mock":
         return loader.loadTestsFromNames((
             "test_venues_gui.VenueWidgetTests",

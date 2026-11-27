@@ -15,9 +15,15 @@ _active_writes: WeakKeyDictionary[tk.Misc, set[threading.Thread]] = (
 )
 
 
-def request_window_close(root: tk.Tk) -> None:
+def has_active_writes(root: tk.Tk) -> bool:
+    return any(thread.is_alive() for thread in _active_writes.get(root, ()))
+
+
+def request_window_close(
+    root: tk.Tk, before_close: Callable[[], None] | None = None,
+) -> None:
     """Giữ cửa sổ mở nếu thao tác ghi hoặc gửi vẫn đang chạy."""
-    if any(thread.is_alive() for thread in _active_writes.get(root, ())):
+    if has_active_writes(root):
         messagebox.showwarning(
             "Tác vụ đang xử lý",
             "Ứng dụng đang lưu dữ liệu hoặc gửi email. "
@@ -25,6 +31,8 @@ def request_window_close(root: tk.Tk) -> None:
             parent=root,
         )
         return
+    if before_close is not None:
+        before_close()
     root.destroy()
 
 
@@ -36,25 +44,47 @@ def run_async(
     poll_interval_ms: int = 40,
     *,
     track_write: bool = False,
+    on_discard: Callable[[Any], None] | None = None,
 ) -> None:
-    """Thực thi tác vụ trong worker thread và gọi callback trên Tkinter main thread.
+    """Chạy tác vụ nền và gọi callback trên Tkinter main thread.
 
     Worker thread không bao giờ thao tác trực tiếp với các widget Tkinter.
     Kết quả hoặc ngoại lệ được đưa vào queue và kiểm tra định kỳ bằng after().
+    on_discard có thể chạy trên worker và chỉ dùng để dọn kết quả không có UI.
     """
     result_queue: queue.Queue[tuple[bool, Any]] = queue.Queue()
     pending_poll: str | None = None
+    result_lock = threading.Lock()
+    cancelled = False
 
     def worker() -> None:
         try:
-            result = task_func()
-            result_queue.put((True, result))
+            outcome = (True, task_func())
         except Exception as exc:
-            result_queue.put((False, exc))
+            outcome = (False, exc.with_traceback(None))
+        with result_lock:
+            if not cancelled:
+                result_queue.put(outcome)
+                return
+        discard(outcome)
+
+    def discard(outcome: tuple[bool, Any]) -> None:
+        if outcome[0] and on_discard is not None:
+            on_discard(outcome[1])
 
     def cancel_poll(event: tk.Event) -> None:
-        if event.widget is widget and pending_poll is not None:
+        nonlocal cancelled
+        if event.widget is not widget:
+            return
+        if pending_poll is not None:
             widget.after_cancel(pending_poll)
+        with result_lock:
+            cancelled = True
+            try:
+                outcome = result_queue.get_nowait()
+            except queue.Empty:
+                return
+        discard(outcome)
 
     def poll_result() -> None:
         nonlocal pending_poll
@@ -63,6 +93,10 @@ def run_async(
             if not widget.winfo_exists():
                 return
         except tk.TclError:
+            return
+
+        if thread.is_alive():
+            pending_poll = widget.after(poll_interval_ms, poll_result)
             return
 
         try:

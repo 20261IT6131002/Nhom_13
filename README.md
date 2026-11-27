@@ -3,9 +3,10 @@
 
 ## Trạng thái hiện tại - Phase 1J.3
 
-Phase 1L.1 bổ sung backend tài khoản. Giao diện hiện vẫn chạy theo
-luồng cũ. Xem [tài liệu backend tài khoản](docs/accounts-backend.md)
-để chuẩn bị schema và tích hợp xác thực ở phase sau.
+Phase 1L.2 mở ứng dụng tại màn hình đăng nhập. Admin vào Dashboard
+hiện có. User vào màn hình tài khoản với các chức năng sự kiện còn
+đang phát triển. Xem [tài liệu tài khoản](docs/accounts-backend.md)
+để chuẩn bị schema và xem cách quản lý phiên.
 
 Ứng dụng có bộ khung desktop bằng Tkinter/ttk, thanh điều hướng và lớp kết nối
 MySQL. Lệnh kiểm tra database đọc cấu hình, kết nối server và đối chiếu tên các

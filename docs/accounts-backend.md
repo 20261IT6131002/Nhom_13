@@ -1,8 +1,8 @@
 # Backend tài khoản — Phase 1L.1
 
-Phase này cung cấp backend cho ứng dụng Tkinter trên máy tin cậy. Launcher
-vẫn mở giao diện cũ. Cần nối xác thực và phân quyền vào các màn hình và luồng
-nghiệp vụ ở các phase tiếp theo. Người có thể sửa client hoặc đọc credentials
+Phase 1L.2 yêu cầu đăng nhập trước khi mở giao diện Admin hoặc User. Các
+service nghiệp vụ Admin hiện có sẽ tích hợp kiểm tra quyền ở Phase 1L.3.
+Người có thể sửa client hoặc đọc credentials
 MySQL có thể bỏ qua lớp kiểm tra của ứng dụng. Môi trường máy không tin cậy
 cần backend API giữ thông tin kết nối MySQL ở server.
 
@@ -55,7 +55,8 @@ test riêng, một có schema cũ và fixture, một trống để thử cài m�
 |---|---|
 | `register(username: str, email: str, full_name: str, password: str, confirmation: str, *, phone: str \| None = None) -> Account` | Tạo attendee và tài khoản `user` trong một transaction. |
 | `login(identifier: str, password: str) -> LoginSession` | Xác thực bằng username hoặc email. Trả `token`, `user_id`, `role`. |
-| `require_session(token: str, *, role: AccountRole \| None = None) -> Account` | Kiểm tra phiên, role, trạng thái và phiên bản tài khoản trong MySQL. |
+| `require_session(token: str, *, role: AccountRole \| None = None, touch: bool = True) -> Account` | Kiểm tra phiên, role, trạng thái và phiên bản trong MySQL. Dùng `touch=False` cho kiểm tra nền. |
+| `admin_exists() -> bool` | Đọc trạng thái khởi tạo Admin. Không trả thông tin tài khoản. |
 | `logout(token: str) -> None` | Thu hồi phiên trong tiến trình. Có thể gọi lại. |
 | `update_profile(token: str, full_name: str, phone: str \| None) -> Account` | Sửa hồ sơ của phiên. `phone=None` xóa số đã lưu. Admin chưa liên kết chỉ sửa tên. |
 | `change_password(token: str, current_password: str, new_password: str, confirmation: str) -> None` | Kiểm tra mật khẩu hiện tại, đổi mật khẩu và thu hồi phiên cũ. |
@@ -99,8 +100,8 @@ khởi tạo lần nữa.
 
 ## Tích hợp Tkinter ở Phase 1L.2
 
-Đọc widget trên main thread, rồi gọi worker. Chỉ xử lý kết quả nếu còn
-thuộc lượt đăng nhập hiện tại và dọn trường mật khẩu sau thao tác.
+Đọc widget trên main thread, rồi gọi worker. Controller giữ một AuthService
+cho cả các màn hình đăng nhập và đăng ký để duy trì giới hạn thử sai.
 
 ```python
 identifier = username_entry.get()
@@ -108,7 +109,13 @@ password = password_entry.get()
 run_async(view, lambda: auth.login(identifier, password), on_login, on_error)
 ```
 
-Dùng `session.token` cho yêu cầu được bảo vệ. Sau khi đổi mật khẩu, quay
-về đăng nhập. Khi đăng xuất, dọn phiên và giao diện theo vòng đời worker.
-Phân quyền toàn hệ thống và quyền sở hữu đăng ký sự kiện dành cho các
-phase sau.
+Dùng `session.token` cho yêu cầu được bảo vệ. Controller kiểm tra phiên
+trước khi mở màn hình cần xác thực. Kiểm tra nền dùng `touch=False`, còn
+thao tác bàn phím hoặc chuột của người dùng có thể làm mới thời gian hoạt
+động. Token chỉ lưu trong bộ nhớ. Đăng xuất chờ tác vụ ghi hoặc gửi email
+hoàn tất rồi hủy màn hình và callback cũ. Đổi mật khẩu thành công thu hồi
+phiên và đưa người dùng về đăng nhập. Login đến muộn bị thu hồi.
+
+Launcher kiểm tra schema qua MySQL mà không thực hiện migration. Nếu thiếu
+bảng `accounts`, màn hình đăng nhập hướng dẫn chuẩn bị schema và có nút thử
+lại. Database chính đang ở schema cũ cần migration được phê duyệt riêng.

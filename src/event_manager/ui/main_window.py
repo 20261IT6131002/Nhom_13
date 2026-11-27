@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import tkinter as tk
 from tkinter import ttk
 from typing import Final
 
+from event_manager.account import Account
 from event_manager.attendee_service import AttendeeService
 from event_manager.dashboard_service import DashboardService
 from event_manager.email_service import EmailService
@@ -77,6 +79,10 @@ class MainWindow(ttk.Frame):
         sponsorship_service: SponsorshipService | None = None,
         email_service: EmailService | None = None,
         dashboard_service: DashboardService | None = None,
+        account: Account | None = None,
+        on_profile: Callable[[], None] | None = None,
+        on_logout: Callable[[], None] | None = None,
+        authorize_navigation: Callable[[Callable[[], None]], None] | None = None,
     ) -> None:
         super().__init__(master, style="App.TFrame")
         self._venue_service = venue_service
@@ -90,6 +96,10 @@ class MainWindow(ttk.Frame):
         self._email_service = email_service
         self._dashboard_service = dashboard_service
         self._service_error = service_error
+        self._account = account
+        self._on_profile = on_profile
+        self._on_logout = on_logout
+        self._authorize_navigation = authorize_navigation
 
         self._navigation_buttons: dict[str, ttk.Button] = {}
         self._page_titles = dict(NAVIGATION_ITEMS)
@@ -113,7 +123,7 @@ class MainWindow(ttk.Frame):
             initial_page = "expenses"
         else:
             initial_page = "overview"
-        self.show_page(initial_page)
+        self._show_page(initial_page)
 
     def _configure_styles(self) -> None:
         """Cấu hình màu sắc và kiểu chữ dùng trong toàn bộ ứng dụng."""
@@ -156,6 +166,9 @@ class MainWindow(ttk.Frame):
             )
             button.pack(fill=tk.X, padx=12, pady=2)
             self._navigation_buttons[page_key] = button
+
+        if self._account is not None:
+            self._build_account_controls(sidebar, self._account)
 
         # 2. Vùng làm việc chính
         main_area = ttk.Frame(
@@ -221,6 +234,31 @@ class MainWindow(ttk.Frame):
         """Hiển thị màn hình tương ứng với mục điều hướng được chọn."""
         if page_key not in self._page_titles:
             raise ValueError(f"Mục điều hướng không hợp lệ: {page_key}")
+        if self._authorize_navigation is not None:
+            self._authorize_navigation(lambda: self._show_page(page_key))
+        else:
+            self._show_page(page_key)
+
+    def _build_account_controls(self, sidebar: ttk.Frame, account: Account) -> None:
+        panel = ttk.Frame(sidebar, style="Sidebar.TFrame", padding=(12, 6))
+        panel.pack(fill="x")
+        name = account.full_name
+        if len(name) > 28:
+            name = name[:27] + "…"
+        ttk.Label(panel, text=name, style="BrandSubtitle.TLabel").pack(anchor="w")
+        ttk.Label(
+            panel, text="Quản trị viên", style="BrandSubtitle.TLabel",
+        ).pack(anchor="w", pady=(2, 4))
+        for label, command in (
+            ("Tài khoản cá nhân", self._on_profile),
+            ("Đăng xuất", self._on_logout),
+        ):
+            ttk.Button(
+                panel, text=label, command=command, style="Navigation.TButton",
+                padding=(12, 5),
+            ).pack(fill="x")
+
+    def _show_page(self, page_key: str) -> None:
 
         for key, button in self._navigation_buttons.items():
             style_name = (

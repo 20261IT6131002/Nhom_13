@@ -116,6 +116,11 @@ class AuthService:
         self._sessions: dict[str, _Session] = {}
         self._attempts: OrderedDict[int | str, _Attempt] = OrderedDict()
 
+    def admin_exists(self) -> bool:
+        """Cho biết bước bootstrap đã hoàn thành, không trả dữ liệu Admin."""
+        with self._database.connection() as connection:
+            return AccountRepository(connection).has_admin(for_update=False)
+
     def register(
         self, username: str, email: str, full_name: str,
         password: str, confirmation: str, *, phone: str | None = None,
@@ -223,6 +228,7 @@ class AuthService:
 
     def _check_session(
         self, token: str, state: _Session, record: AccountCredentials | None,
+        *, touch: bool = True,
     ) -> None:
         with self._session_lock:
             now = self._clock()
@@ -232,7 +238,8 @@ class AuthService:
             ):
                 self._sessions.pop(token, None)
                 raise SessionExpiredError(SESSION_ERROR)
-            state.last_used = now
+            if touch:
+                state.last_used = now
 
     def logout(self, token: str) -> None:
         if isinstance(token, str):
@@ -241,12 +248,14 @@ class AuthService:
 
     def require_session(
         self, token: str, *, role: AccountRole | None = None,
+        touch: bool = True,
     ) -> Account:
+        """Kiểm tra quyền. Dùng touch=False cho kiểm tra nền."""
         state = self._live_session(token)
         with self._database.connection() as connection:
             accounts = AccountRepository(connection)
             record = accounts.credentials(state.user_id)
-            self._check_session(token, state, record)
+            self._check_session(token, state, record, touch=touch)
             if role is not None and state.role != role:
                 raise PermissionDeniedError(
                     "Bạn không có quyền thực hiện thao tác."

@@ -135,12 +135,17 @@ class AccountRepository:
                 (full_name, account_id),
             )
 
-    def has_admin(self, *, active_only: bool = False) -> bool:
+    def has_admin(
+        self, *, active_only: bool = False, for_update: bool = True,
+    ) -> bool:
         query = "SELECT account_id FROM accounts WHERE role = %s"
         if active_only:
             query += " AND is_active = TRUE"
+        query += " LIMIT 1"
+        if for_update:
+            query += " FOR UPDATE"
         with closing(self._connection.cursor()) as cursor:
-            cursor.execute(query + " LIMIT 1 FOR UPDATE", ("admin",))
+            cursor.execute(query, ("admin",))
             return cursor.fetchone() is not None
 
     def acquire_admin_lock(self) -> bool:

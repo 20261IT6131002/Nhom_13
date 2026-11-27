@@ -176,7 +176,15 @@ class DashboardWidgetTests(DashboardGuiCase):
         )
         client = self.patch_mock(app, "DatabaseClient")
         self.assertEqual(app.main(), 0)
-        self.window, = self.root.winfo_children()
+        login, = self.root.winfo_children()
+        self.wait_for(lambda: not login.busy, "kiểm tra cấu hình launcher")
+        self.assertIn("Cấu hình MySQL", login.message.cget("text"))
+        self.assertFalse(hasattr(login, "_content_panel"))
+        login.pack_forget()
+
+        # Kiểm tra các view cũ trong ngữ cảnh Admin tạo riêng cho test.
+        self.window = MainWindow(self.root, service_error=msg)
+        self.window.pack(fill="both", expand=True)
         self.get_dashboard()
         self.assertIn("Chưa kết nối cơ sở dữ liệu.", [
             label.cget("text") for label in self.view.winfo_children()

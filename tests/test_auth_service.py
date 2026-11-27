@@ -258,6 +258,17 @@ class AuthServiceTests(TestCase):
         with self.assertRaises(SessionExpiredError):
             self.service.require_session(session.token)
 
+    def test_passive_session_check_does_not_extend_idle_expiration(self):
+        session = self.service.login("abc", PASSWORD)
+        self.now = 1799
+        self.assertEqual(
+            self.service.require_session(session.token, touch=False),
+            self.account,
+        )
+        self.now = 1800
+        with self.assertRaises(SessionExpiredError):
+            self.service.require_session(session.token, touch=False)
+
     def test_database_changes_revoke_existing_session(self):
         for record in (
             replace(self.record, is_active=False),
