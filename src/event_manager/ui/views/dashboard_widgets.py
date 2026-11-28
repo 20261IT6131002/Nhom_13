@@ -28,35 +28,6 @@ def wrapped_label(
     return label
 
 
-class ScrollPanel(ttk.Frame):
-    def __init__(self, parent: tk.Misc) -> None:
-        super().__init__(parent, style="Content.TFrame")
-        self.canvas = tk.Canvas(
-            self, background=COLOR_APP_BG, highlightthickness=0,
-            width=1, height=1, yscrollincrement=24,
-        )
-        scrollbar = ttk.Scrollbar(
-            self, orient="vertical", command=self.canvas.yview,
-        )
-        self.canvas.configure(yscrollcommand=scrollbar.set)
-        scrollbar.pack(side="right", fill="y")
-        self.canvas.pack(side="left", fill="both", expand=True)
-        self.content = ttk.Frame(
-            self.canvas, padding=(1, 7, 8, 10), style="Content.TFrame",
-        )
-        window = self.canvas.create_window(
-            0, 0, anchor="nw", window=self.content,
-        )
-        self.canvas.bind(
-            "<Configure>",
-            lambda event: self.canvas.itemconfigure(window, width=event.width),
-        )
-        self.content.bind("<Configure>", self._update_scroll_region)
-
-    def _update_scroll_region(self, _event: tk.Event) -> None:
-        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
-
-
 class Metrics(ttk.Frame):
     def __init__(
         self, parent: tk.Misc, fields: dict[str, str], *,

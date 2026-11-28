@@ -220,6 +220,8 @@ class ExpenseView(ttk.Frame):
         # 2. Bộ lọc khoản chi
         filter_card = ttk.Frame(self._tab_expenses, style="Card.TFrame", padding=(16, 12))
         filter_card.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+        for column in (1, 3):
+            filter_card.columnconfigure(column, weight=1, uniform="filters")
 
         # Lọc sự kiện
         ttk.Label(filter_card, text="Sự kiện:", style="FormLabel.TLabel", font=FONT_BODY_BOLD).grid(
@@ -229,10 +231,10 @@ class ExpenseView(ttk.Frame):
             filter_card,
             textvariable=self._exp_event_filter_var,
             state="readonly",
-            width=28,
+            width=12,
             font=FONT_BODY,
         )
-        self._exp_event_combo.grid(row=0, column=1, sticky="w", padx=(0, 14))
+        self._exp_event_combo.grid(row=0, column=1, sticky="ew", padx=(0, 14))
         self._exp_event_combo.bind("<<ComboboxSelected>>", lambda _: self._on_filter_expenses())
 
         # Lọc danh mục
@@ -243,41 +245,42 @@ class ExpenseView(ttk.Frame):
             filter_card,
             textvariable=self._exp_category_filter_var,
             state="readonly",
-            width=24,
+            width=12,
             font=FONT_BODY,
         )
-        self._exp_category_combo.grid(row=0, column=3, sticky="w", padx=(0, 14))
+        self._exp_category_combo.grid(row=0, column=3, sticky="ew")
         self._exp_category_combo.bind("<<ComboboxSelected>>", lambda _: self._on_filter_expenses())
 
         # Nút Lọc và Làm mới
+        actions = ttk.Frame(filter_card, style="CardInner.TFrame")
+        actions.grid(row=1, column=0, columnspan=4, sticky="e", pady=(8, 0))
         btn_filter = ttk.Button(
-            filter_card,
+            actions,
             text="Lọc dữ liệu",
             style="Outline.TButton",
             command=self._on_filter_expenses,
             cursor="hand2",
         )
-        btn_filter.grid(row=0, column=4, padx=(0, 8))
+        btn_filter.pack(side=tk.LEFT, padx=(0, 8))
 
         btn_refresh = ttk.Button(
-            filter_card,
+            actions,
             text="Làm mới",
             style="Outline.TButton",
             command=self._on_refresh_expenses,
             cursor="hand2",
         )
-        btn_refresh.grid(row=0, column=5, padx=(0, 8))
+        btn_refresh.pack(side=tk.LEFT, padx=(0, 8))
 
         # Nút Thêm khoản chi bên phải
-        filter_card.columnconfigure(6, weight=1)
         self._btn_add_expense = ttk.Button(
-            filter_card,
+            actions,
             text="+ Thêm khoản chi",
             style="Primary.TButton",
             command=self._on_add_expense,
             cursor="hand2",
         )
-        self._btn_add_expense.grid(row=0, column=7, sticky="e")
+        self._btn_add_expense.pack(side=tk.LEFT)
 
         # 3. Bảng danh sách khoản chi
         table_card = ttk.Frame(self._tab_expenses, style="Card.TFrame", padding=(16, 14))

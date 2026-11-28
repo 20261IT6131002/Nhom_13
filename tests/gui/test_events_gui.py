@@ -128,6 +128,31 @@ class EventWidgetTests(EventGuiCase):
             "draft", START, START,
         )
 
+    def test_short_dialog_scrolls_form_and_keeps_save_and_cancel_visible(self) -> None:
+        self.root.tk.call("tk", "scaling", 2.0)
+        self.root.geometry("960x600")
+        self.root.attributes("-alpha", 0)
+        self.root.deiconify()
+        self.open_events(self.service, self.venues)
+        dialog = self.open_dialog(self.view._btn_add, EventDialog)
+        dialog.geometry("580x450")
+        self.root.update()
+        canvas = dialog._form_scroll.canvas
+        self.assertLess(canvas.yview()[1], 1.0)
+        dialog._desc_text.focus_force()
+        self.root.update()
+        self.assertGreater(canvas.yview()[0], 0.0)
+        for button in (dialog._btn_save, dialog._btn_cancel):
+            self.assertTrue(button.winfo_ismapped())
+            self.assertGreaterEqual(button.winfo_rooty(), canvas.winfo_rooty() + canvas.winfo_height())
+            self.assertLessEqual(
+                button.winfo_rooty() + button.winfo_height(),
+                dialog.winfo_rooty() + dialog.winfo_height(),
+            )
+        dialog._btn_cancel.invoke()
+        self.assertFalse(dialog.winfo_exists())
+        self.service.create_event.assert_not_called()
+
     def test_invalid_required_fields_and_dates_keep_form_open(self) -> None:
         self.open_events(self.service, self.venues)
         self.assertIn("0 sự kiện", self.view._count_label.cget("text"))

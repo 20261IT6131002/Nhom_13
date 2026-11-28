@@ -271,7 +271,7 @@ class AttendeeDialog(tk.Toplevel):
             elif isinstance(exc, (AttendeeValidationError, AttendeeError)):
                 self._show_error(str(exc))
             elif isinstance(exc, DatabaseError):
-                self._show_error(f"Lỗi cơ sở dữ liệu: {exc}")
+                self._show_error("Lỗi cơ sở dữ liệu. Không thể lưu người tham dự.")
             else:
                 self._show_error("Không thể lưu người tham dự. Hãy thử lại.")
 

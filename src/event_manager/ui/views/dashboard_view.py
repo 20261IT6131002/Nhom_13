@@ -20,6 +20,7 @@ from event_manager.dashboard_service import DashboardService
 from event_manager.database import DatabaseError
 from event_manager.event import Event, EventNotFoundError
 from event_manager.event_service import EventService
+from event_manager.ui.scroll_panel import ScrollPanel
 from event_manager.ui.theme import (
     COLOR_APP_BG,
     COLOR_BORDER,
@@ -35,7 +36,6 @@ from event_manager.ui.views.dashboard_widgets import (
     BarChart,
     DashboardTable,
     Metrics,
-    ScrollPanel,
     wrapped_label,
 )
 from event_manager.ui.views.event_dialog import (

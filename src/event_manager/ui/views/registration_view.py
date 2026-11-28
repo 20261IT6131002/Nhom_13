@@ -155,6 +155,7 @@ class RegistrationView(ttk.Frame):
             event_filter_box,
             textvariable=self._event_filter_var,
             state="readonly",
+            width=12,
             font=FONT_BODY,
         )
         self._event_combo.pack(fill=tk.X, pady=(4, 0))
@@ -173,6 +174,7 @@ class RegistrationView(ttk.Frame):
             att_filter_box,
             textvariable=self._attendee_filter_var,
             state="readonly",
+            width=12,
             font=FONT_BODY,
         )
         self._attendee_combo.pack(fill=tk.X, pady=(4, 0))
@@ -180,7 +182,7 @@ class RegistrationView(ttk.Frame):
 
         # Lọc theo Trạng thái
         status_filter_box = ttk.Frame(filter_card, style="CardInner.TFrame")
-        status_filter_box.grid(row=0, column=2, sticky="ew", padx=(0, 10))
+        status_filter_box.grid(row=0, column=2, sticky="ew")
         ttk.Label(
             status_filter_box,
             text="Trạng thái:",
@@ -192,6 +194,7 @@ class RegistrationView(ttk.Frame):
             textvariable=self._status_filter_var,
             values=STATUS_FILTER_OPTIONS,
             state="readonly",
+            width=12,
             font=FONT_BODY,
         )
         self._status_combo.pack(fill=tk.X, pady=(4, 0))
@@ -199,7 +202,7 @@ class RegistrationView(ttk.Frame):
 
         # Cụm nút tìm kiếm & làm mới
         btn_box = ttk.Frame(filter_card, style="CardInner.TFrame")
-        btn_box.grid(row=0, column=3, sticky="e", pady=(18, 0))
+        btn_box.grid(row=1, column=0, columnspan=3, sticky="e", pady=(8, 0))
 
         self._btn_search = ttk.Button(
             btn_box,
@@ -290,12 +293,12 @@ class RegistrationView(ttk.Frame):
         self._tree.heading("status", text="Trạng thái", anchor="center")
         self._tree.heading("check_in_at", text="Thời gian check-in", anchor="center")
 
-        self._tree.column("stt", width=45, minwidth=35, anchor="center")
+        self._tree.column("stt", width=52, minwidth=52, anchor="center")
         self._tree.column("event_title", width=240, minwidth=160, anchor="w")
         self._tree.column("attendee_name", width=200, minwidth=140, anchor="w")
-        self._tree.column("registered_at", width=140, minwidth=120, anchor="center")
+        self._tree.column("registered_at", width=165, minwidth=150, anchor="center")
         self._tree.column("status", width=120, minwidth=100, anchor="center")
-        self._tree.column("check_in_at", width=140, minwidth=120, anchor="center")
+        self._tree.column("check_in_at", width=165, minwidth=150, anchor="center")
 
         self._tree.tag_configure("registered", foreground="#2563EB")
         self._tree.tag_configure("attended", foreground="#16A34A")

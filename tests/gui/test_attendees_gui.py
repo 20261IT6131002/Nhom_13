@@ -9,12 +9,12 @@ import tkinter as tk
 from tkinter import ttk
 from typing import TypeVar
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from event_manager.attendee import Attendee, AttendeeInput
 from event_manager.attendee_service import AttendeeService
-from event_manager.database import DatabaseUnavailableError
+from event_manager.database import DatabaseOperationError, DatabaseUnavailableError
 from event_manager.event import EventInput
 from event_manager.event_service import EventService
 from event_manager.ui.main_window import MainWindow
@@ -151,9 +151,42 @@ class AttendeeWidgetTests(AttendeeGuiCase):
         for marker in INTERNAL_ERROR.split("; "):
             self.assertNotIn(marker, message)
 
+    def test_batch_render_preserves_order_and_stops_when_leaving_page(self) -> None:
+        self.build_window(self.service)
+        self.wait_for_list()
+        rows = [replace(self.saved, attendee_id=i) for i in (6, 8, 3, 9, 4)]
+        self.service.list_attendees.return_value = rows
+        view = self.view
+
+        def complete(_widget, task, on_success, _on_error):
+            on_success(task())
+
+        with (
+            patch("event_manager.ui.views.attendee_view.ROWS_PER_BATCH", 2, create=True),
+            patch("event_manager.ui.views.attendee_view.run_async", complete),
+        ):
+            view._btn_refresh.invoke()
+            self.assertEqual(view._tree.get_children(), ("6", "8"))
+            view._tree.selection_set("6")
+            view._tree.event_generate("<<TreeviewSelect>>")
+            self.assertTrue(view._btn_view.instate(["disabled"]))
+            self.assertTrue(view._btn_delete.instate(["disabled"]))
+            self.wait_for_list()
+            self.assertEqual(view._tree.get_children(), ("6", "8", "3", "9", "4"))
+            self.assertIn("5 người tham dự", view._count_var.get())
+
+            view._btn_refresh.invoke()
+            job = view._render_job
+            self.assertIsNotNone(job)
+            self.window._navigation_buttons["overview"].invoke()
+            self.root.update()
+            self.assertFalse(view.winfo_exists())
+            self.assertNotIn(job, self.root.tk.splitlist(self.root.tk.call("after", "info")))
+
     def test_list_errors_are_safe_and_refresh_recovers(self) -> None:
         results = iter((
             DatabaseUnavailableError("Không thể kết nối MySQL Server."),
+            DatabaseOperationError(INTERNAL_ERROR),
             RuntimeError(INTERNAL_ERROR),
             [self.saved],
         ))
@@ -181,6 +214,12 @@ class AttendeeWidgetTests(AttendeeGuiCase):
         self.view._btn_refresh.invoke()
         self.wait_for_list()
         title, message = self.error.call_args.args
+        self.assertEqual(title, "Lỗi cơ sở dữ liệu")
+        self.assert_safe_error(message)
+
+        self.view._btn_refresh.invoke()
+        self.wait_for_list()
+        title, message = self.error.call_args.args
         self.assertEqual(title, "Lỗi hệ thống")
         self.assertIn("Không thể tải danh sách người tham dự", message)
         self.assert_safe_error(message)
@@ -188,8 +227,8 @@ class AttendeeWidgetTests(AttendeeGuiCase):
         self.view._btn_refresh.invoke()
         self.wait_for_list()
         self.assertEqual(self.emails(), [self.saved.email])
-        self.assertEqual(callback_threads, [get_ident(), get_ident()])
-        self.assertEqual(len(worker_threads), 3)
+        self.assertEqual(callback_threads, [get_ident()] * 3)
+        self.assertEqual(len(worker_threads), 4)
         self.assertNotIn(get_ident(), worker_threads)
 
     def test_inflight_save_blocks_enter_and_close_then_retries(self) -> None:

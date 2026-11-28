@@ -112,7 +112,6 @@ class AccountForm(ttk.Frame):
                 toggle.grid(row=0, column=1, padx=(6, 0), sticky="ns")
                 self.toggles[key] = toggle
             entry.bind("<Return>", submit_on_enter)
-            entry.bind("<FocusIn>", self._ensure_visible)
             self.entries[key] = entry
 
         self.message = ttk.Label(
@@ -132,6 +131,8 @@ class AccountForm(ttk.Frame):
 
     def _bind_scroll(self, widget: tk.Misc) -> None:
         widget.bind("<MouseWheel>", self._scroll, add="+")
+        if isinstance(widget, (ttk.Entry, ttk.Button)):
+            widget.bind("<FocusIn>", self._ensure_visible, add="+")
         for child in widget.winfo_children():
             self._bind_scroll(child)
 
@@ -168,9 +169,9 @@ class AccountForm(ttk.Frame):
         bottom = top + event.widget.winfo_height()
         offset = self.canvas.canvasy(0)
         if top < offset:
-            self.canvas.yview_moveto(max(0, top - 12) / height)
+            self.canvas.yview_moveto(max(0, top - 14) / height)
         elif bottom > offset + viewport:
-            self.canvas.yview_moveto((bottom - viewport + 12) / height)
+            self.canvas.yview_moveto((bottom - viewport + 14) / height)
 
     def _toggle_password(self, key: str) -> None:
         entry = self.entries[key]

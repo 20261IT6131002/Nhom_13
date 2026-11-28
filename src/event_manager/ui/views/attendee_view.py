@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from itertools import islice
 import tkinter as tk
 from tkinter import ttk, messagebox
 from typing import Final
@@ -13,7 +15,7 @@ from event_manager.attendee import (
     AttendeeNotFoundError,
 )
 from event_manager.attendee_service import AttendeeService
-from event_manager.database import DatabaseError
+from event_manager.database import DatabaseError, DatabaseUnavailableError
 from event_manager.ui.theme import (
     FONT_BODY,
     FONT_BODY_BOLD,
@@ -27,6 +29,9 @@ from event_manager.ui.views.attendee_dialog import (
     AttendeeDialog,
 )
 from event_manager.ui.worker import run_async
+
+
+ROWS_PER_BATCH = 500
 
 
 class AttendeeView(ttk.Frame):
@@ -43,6 +48,7 @@ class AttendeeView(ttk.Frame):
         self._attendees_by_id: dict[int, Attendee] = {}
         self._selected_attendee: Attendee | None = None
         self._is_loading = False
+        self._render_job: str | None = None
 
         # Biến tìm kiếm và số lượng
         self._search_var = tk.StringVar(value="")
@@ -253,21 +259,26 @@ class AttendeeView(ttk.Frame):
             assert self._service is not None
             return self._service.list_attendees(search=search_text)
 
-        def on_success(attendees: list[Attendee]) -> None:
+        def finish() -> None:
             self._is_loading = False
             self._set_ui_busy(False)
-            self._render_attendees(attendees)
+            self._update_action_buttons()
+
+        def on_success(attendees: list[Attendee]) -> None:
+            self._render_attendees(attendees, on_complete=finish)
 
         def on_error(exc: Exception) -> None:
-            self._is_loading = False
-            self._set_ui_busy(False)
             self._render_attendees([])
+            finish()
             self._count_var.set("Lỗi kết nối cơ sở dữ liệu.")
             if isinstance(exc, DatabaseError):
+                message = (
+                    "Không thể kết nối MySQL Server. Hãy thử lại."
+                    if isinstance(exc, DatabaseUnavailableError)
+                    else "Không thể tải danh sách người tham dự. Hãy thử lại."
+                )
                 messagebox.showerror(
-                    "Lỗi cơ sở dữ liệu",
-                    f"Không thể tải danh sách người tham dự:\n{exc}",
-                    parent=self,
+                    "Lỗi cơ sở dữ liệu", message, parent=self,
                 )
             elif isinstance(exc, AttendeeError):
                 messagebox.showerror(
@@ -284,40 +295,54 @@ class AttendeeView(ttk.Frame):
 
         run_async(self, task, on_success, on_error)
 
-    def _render_attendees(self, attendees: list[Attendee]) -> None:
+    def _render_attendees(
+        self, attendees: list[Attendee],
+        *, on_complete: Callable[[], None] | None = None,
+    ) -> None:
         """Hiển thị danh sách người tham dự lên Treeview."""
-        for item in self._tree.get_children():
-            self._tree.delete(item)
+        self._cancel_render()
+        self._tree.delete(*self._tree.get_children())
         self._attendees_by_id.clear()
         self._selected_attendee = None
         self._update_action_buttons()
-
         total = len(attendees)
-        if total == 0:
-            self._count_var.set("Tổng số: 0 người tham dự (Không có dữ liệu)")
-            return
+        rows = enumerate(attendees, start=1)
+        if total > ROWS_PER_BATCH:
+            self._count_var.set("Đang hiển thị danh sách…")
 
-        self._count_var.set(f"Tổng số: {total} người tham dự")
-
-        for idx, attendee in enumerate(attendees, start=1):
-            self._attendees_by_id[attendee.attendee_id] = attendee
-            phone_str = attendee.phone if attendee.phone else "-"
-            org_str = attendee.organization if attendee.organization else "-"
-            notes_str = attendee.notes if attendee.notes else "-"
-
-            self._tree.insert(
-                "",
-                "end",
-                iid=str(attendee.attendee_id),
-                values=(
-                    idx,
-                    attendee.full_name,
-                    attendee.email,
-                    phone_str,
-                    org_str,
-                    notes_str,
-                ),
+        def insert_batch() -> None:
+            self._render_job = None
+            index = 0
+            for index, attendee in islice(rows, ROWS_PER_BATCH):
+                self._attendees_by_id[attendee.attendee_id] = attendee
+                self._tree.insert(
+                    "", "end", iid=str(attendee.attendee_id),
+                    values=(
+                        index, attendee.full_name, attendee.email,
+                        attendee.phone or "-", attendee.organization or "-",
+                        attendee.notes or "-",
+                    ),
+                )
+            if index < total:
+                self._render_job = self.after(1, insert_batch)
+                return
+            self._count_var.set(
+                f"Tổng số: {total} người tham dự" if total
+                else "Tổng số: 0 người tham dự (Không có dữ liệu)"
             )
+            if on_complete is not None:
+                on_complete()
+
+        insert_batch()
+
+    def _cancel_render(self) -> None:
+        if self._render_job is not None:
+            self.after_cancel(self._render_job)
+            self._render_job = None
+
+    def destroy(self) -> None:
+        self._cancel_render()
+        super().destroy()
 
     def _on_tree_select(self, _event: tk.Event[ttk.Treeview]) -> None:
         """Xử lý khi người dùng chọn dòng trên bảng."""
@@ -403,7 +428,7 @@ class AttendeeView(ttk.Frame):
 
     def _on_view_detail(self) -> None:
         """Mở hộp thoại xem chi tiết người tham dự đang chọn."""
-        if self._selected_attendee is None:
+        if self._selected_attendee is None or self._is_loading:
             return
 
         AttendeeDetailDialog(
@@ -456,10 +481,16 @@ class AttendeeView(ttk.Frame):
                     str(exc),
                     parent=self,
                 )
-            elif isinstance(exc, (AttendeeNotFoundError, AttendeeError, DatabaseError)):
+            elif isinstance(exc, (AttendeeNotFoundError, AttendeeError)):
                 messagebox.showerror(
                     "Lỗi thao tác",
                     f"Không thể xóa người tham dự:\n{exc}",
+                    parent=self,
+                )
+            elif isinstance(exc, DatabaseError):
+                messagebox.showerror(
+                    "Lỗi cơ sở dữ liệu",
+                    "Không thể xóa người tham dự. Hãy thử lại.",
                     parent=self,
                 )
             else:

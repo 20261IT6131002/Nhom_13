@@ -295,3 +295,33 @@ bằng bàn phím, DPI và cuộn bảng trong lúc chèn từng đợt. Nếu c
 thời gian hiện đủ danh sách, đo thời gian từng đợt trước khi đổi kích
 thước đợt hoặc cân nhắc phân trang. Giữ tiêu chí tổng số, lọc, sắp xếp,
 lựa chọn dòng và quyền truy cập chính xác.
+
+## Đo bổ sung Phase 1K.2C
+
+So sánh riêng với hai lượt GUI của Phase 1K.2C, cùng seed 1302,
+ba quy mô, 1 warm-up và 5 lượt mỗi kịch bản. Giữ nguyên số liệu
+Phase 1K.2B ở trên.
+
+| Số đăng ký | Heartbeat p95 khi chuyển, trước → sau | Heartbeat max, trước → sau | Hiện đủ màn hình mới p95, trước → sau | Khoảng giữa nhịp > 250 ms |
+|---:|---:|---:|---:|---:|
+| 500 | 9,61 → 10,04 ms | 10,02 → 10,04 ms | 122,58 → 85,37 ms | 0 → 0 |
+| 5.000 | 11,44 → 9,17 ms | 14,57 → 10,60 ms | 138,42 → 146,47 ms | 0 → 0 |
+| 25.000 | 204,74 → 63,47 ms | 259,24 → 84,33 ms | 440,21 → 575,71 ms | 1 → 0 |
+
+Ở quy mô lớn, heartbeat đạt mục tiêu nội bộ 100 ms với thời gian hiện
+đủ màn hình mới tăng 30,8%. Profile trước sửa đo được khoảng 200–275 ms
+trong lượt render 5.000 người tham dự, trong đó phần lớn là chèn
+Treeview. Hủy màn hình cũ mất 3–5 ms. Sau sửa, Người tham dự chèn theo
+đợt 500 dòng và nhường main loop giữa các đợt.
+
+Heartbeat p95 khi mở và lọc Đăng ký ở quy mô lớn lần lượt từ 16,33
+và 18,41 ms thành 19,67 và 20,26 ms. P95 hiện đủ bảng lần lượt từ
+1.491,69 và 1.848,57 ms thành 1.695,99 và 1.923,30 ms. Các sample GUI
+có 0 lỗi và 0 timeout. Heartbeat là độ trễ cộng thêm trên nhịp 20 ms.
+Đếm gián đoạn theo khoảng giữa hai nhịp, nên dùng số đo heartbeat cộng
+20 ms để so với 250 ms.
+
+- [GUI trước sửa](D:/Desktop/Nhom_13/phase-1k2c-evidence/gui-before.json)
+- [GUI sau sửa](D:/Desktop/Nhom_13/phase-1k2c-evidence/gui-after.json)
+- [Profile tách pha trước sửa](D:/Desktop/Nhom_13/phase-1k2c-evidence/profile-before.trace.json)
+- [Rà soát giao diện](ui-quality-review.md)

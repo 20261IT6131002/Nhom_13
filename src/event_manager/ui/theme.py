@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tkinter import ttk
+from tkinter import font, ttk
 from typing import Final
 
 
@@ -225,12 +225,13 @@ def setup_theme(style: ttk.Style) -> None:
     )
 
     # Treeview Styles
+    linespace = font.Font(root=style.master, font=FONT_BODY).metrics("linespace")
     style.configure(
         "Treeview",
         background=COLOR_CARD_BG,
         foreground=COLOR_TEXT_PRIMARY,
         fieldbackground=COLOR_CARD_BG,
-        rowheight=32,
+        rowheight=max(32, linespace + 12),
         font=FONT_BODY,
         borderwidth=0,
     )

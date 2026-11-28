@@ -10,6 +10,7 @@ from tkinter import ttk
 import unittest
 from unittest.mock import Mock, patch
 from uuid import uuid4
+from weakref import ref
 
 from event_manager.attendee import Attendee, AttendeeInput
 from event_manager.attendee_service import AttendeeService
@@ -164,6 +165,34 @@ class RegistrationWidgetTests(RegistrationGuiCase):
             self.root.update()
             self.assertFalse(self.view.winfo_exists())
             self.assertNotIn(job_at_close, self.root.tk.splitlist(self.root.tk.call("after", "info")))
+
+    def test_closing_dialog_releases_tk_variables_before_availability_finishes(self) -> None:
+        entered, release, finished = ThreadEvent(), ThreadEvent(), ThreadEvent()
+        self.addCleanup(release.set)
+
+        def availability(_event_id):
+            entered.set()
+            try:
+                if not release.wait(5):
+                    raise TimeoutError("Worker chưa được giải phóng.")
+                return 10, 3
+            finally:
+                finished.set()
+
+        self.service.get_availability.side_effect = availability
+        self.open_view()
+        self.wait_for_list()
+        dialog = self.open_dialog()
+        self.wait_for(entered.is_set, "truy vấn sức chứa bắt đầu")
+        refs = tuple(ref(getattr(dialog, name)) for name in (
+            "_event_var", "_attendee_var", "_event_info_var", "_error_var",
+        ))
+        dialog._btn_cancel.invoke()
+        self.assertFalse(dialog.winfo_exists())
+        self.assertFalse(finished.is_set())
+        self.assertTrue(all(variable() is None for variable in refs))
+        release.set()
+        self.wait_for(finished.is_set, "truy vấn sức chứa kết thúc")
 
     def test_empty_list_and_required_selections_via_save_button(self) -> None:
         self.open_view()

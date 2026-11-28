@@ -570,3 +570,39 @@ class AuthWidgetTests(TkGuiCase):
             bottom = form.back_button.winfo_rooty() + form.back_button.winfo_height()
             self.assertLessEqual(bottom, form.canvas.winfo_rooty() + form.canvas.winfo_height())
             form.back_button.invoke()
+
+    def test_registration_keyboard_focus_and_admin_menu_at_simulated_150_dpi(self):
+        self.root.tk.call("tk", "scaling", 2.0)
+        self.root.geometry("960x600")
+        self.root.attributes("-alpha", 0)
+        self.root.deiconify()
+        self.open()
+        self.ui.screen.back_button.invoke()
+        self.root.update()
+        form = self.ui.screen
+        form.canvas.yview_moveto(0)
+        form.back_button.focus_force()
+        self.root.update()
+        self.assertLessEqual(
+            form.back_button.winfo_rooty() + form.back_button.winfo_height(),
+            form.canvas.winfo_rooty() + form.canvas.winfo_height(),
+        )
+        form.back_button.invoke()
+        self.sign_in(ADMIN)
+        window = self.ui.screen
+        accounts = window._navigation_buttons["accounts"]
+        accounts.focus_force()
+        self.root.update()
+        canvas = window._navigation_panel.canvas
+        self.assertLessEqual(
+            accounts.winfo_rooty() + accounts.winfo_height(),
+            canvas.winfo_rooty() + canvas.winfo_height(),
+        )
+        logout = self.button("Đăng xuất")
+        self.assertTrue(logout.winfo_ismapped())
+        self.assertLessEqual(
+            logout.winfo_rooty() + logout.winfo_height(),
+            self.root.winfo_rooty() + self.root.winfo_height(),
+        )
+        logout.invoke()
+        self.wait_page("login")

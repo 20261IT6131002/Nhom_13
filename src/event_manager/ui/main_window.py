@@ -19,6 +19,7 @@ from event_manager.expense_service import (
 )
 from event_manager.registration_service import RegistrationService
 from event_manager.sponsorship_service import SponsorshipService, SponsorService
+from event_manager.ui.scroll_panel import ScrollPanel
 from event_manager.ui.theme import (
     COLOR_APP_BG,
     COLOR_BORDER,
@@ -144,9 +145,9 @@ class MainWindow(ttk.Frame):
         self.rowconfigure(0, weight=1)
 
         # 1. Sidebar bên trái
-        sidebar = ttk.Frame(self, style="Sidebar.TFrame", width=245)
+        sidebar = ttk.Frame(self, style="Sidebar.TFrame", width=192)
         sidebar.grid(row=0, column=0, rowspan=2, sticky="nsew")
-        sidebar.grid_propagate(False)
+        sidebar.pack_propagate(False)
 
         brand_panel = ttk.Frame(
             sidebar, style="Sidebar.TFrame", padding=(20, 16)
@@ -161,27 +162,35 @@ class MainWindow(ttk.Frame):
             style="BrandSubtitle.TLabel",
         ).pack(anchor=tk.W, pady=(4, 0))
 
-        navigation_panel = ttk.Frame(sidebar, style="Sidebar.TFrame")
-        navigation_panel.pack(fill=tk.X, pady=(8, 0))
-
-        for page_key, title in self._page_titles.items():
-            button = ttk.Button(
-                navigation_panel,
-                text=title,
-                style="Navigation.TButton",
-                padding=(18, 8),
-                command=lambda key=page_key: self.show_page(key),
-                cursor="hand2",
-            )
-            button.pack(fill=tk.X, padx=12, pady=2)
-            self._navigation_buttons[page_key] = button
-
         if self._account is not None:
             self._build_account_controls(sidebar, self._account)
 
+        self._navigation_panel = ScrollPanel(
+            sidebar, style="Sidebar.TFrame", background=COLOR_SIDEBAR,
+            padding=(8, 4, 4, 4),
+        )
+        self._navigation_panel.pack(fill=tk.BOTH, expand=True)
+
+        for page_key, title in self._page_titles.items():
+            button = ttk.Button(
+                self._navigation_panel.content,
+                text=title,
+                style="Navigation.TButton",
+                padding=(12, 8),
+                command=lambda key=page_key: self.show_page(key),
+                cursor="hand2",
+            )
+            button.pack(fill=tk.X, pady=2)
+            button.bind("<MouseWheel>", self._navigation_panel.scroll)
+            button.bind("<FocusIn>", self._navigation_panel.reveal)
+            self._navigation_buttons[page_key] = button
+        sidebar.configure(width=max(
+            192, 38 + max(button.winfo_reqwidth() for button in self._navigation_buttons.values()),
+        ))
+
         # 2. Vùng làm việc chính
         main_area = ttk.Frame(
-            self, style="Content.TFrame", padding=(32, 20, 32, 12)
+            self, style="Content.TFrame", padding=(20, 16, 20, 10)
         )
         main_area.grid(row=0, column=1, sticky="nsew")
         main_area.columnconfigure(0, weight=1)
@@ -210,7 +219,7 @@ class MainWindow(ttk.Frame):
 
         # 3. Thanh trạng thái dưới cùng
         status_bar = ttk.Frame(
-            self, style="Content.TFrame", padding=(32, 0, 32, 10)
+            self, style="Content.TFrame", padding=(20, 0, 20, 8)
         )
         status_bar.grid(row=1, column=1, sticky="ew")
 
@@ -250,7 +259,7 @@ class MainWindow(ttk.Frame):
 
     def _build_account_controls(self, sidebar: ttk.Frame, account: Account) -> None:
         panel = ttk.Frame(sidebar, style="Sidebar.TFrame", padding=(12, 6))
-        panel.pack(fill="x")
+        panel.pack(side="bottom", fill="x")
         name = account.full_name
         if len(name) > 28:
             name = name[:27] + "…"

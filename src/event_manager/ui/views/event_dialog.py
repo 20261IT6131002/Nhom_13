@@ -22,6 +22,7 @@ from event_manager.event import (
     EventValidationError,
 )
 from event_manager.event_service import EventService, MAX_BUDGET, STATUS_TRANSITIONS
+from event_manager.ui.scroll_panel import ScrollPanel
 from event_manager.ui.theme import (
     COLOR_APP_BG,
     COLOR_CARD_BG,
@@ -179,11 +180,13 @@ class EventDialog(tk.Toplevel):
         self.grab_set()
         self.update_idletasks()
 
-        width = 580
-        height = 640
+        width = min(580, self.winfo_screenwidth() - 24)
+        height = min(640, self.winfo_screenheight() - 72)
         parent_root = parent.winfo_toplevel()
-        pos_x = parent_root.winfo_rootx() + max(0, (parent_root.winfo_width() - width) // 2)
-        pos_y = parent_root.winfo_rooty() + max(0, (parent_root.winfo_height() - height) // 2)
+        x = parent_root.winfo_rootx() + (parent_root.winfo_width() - width) // 2
+        y = parent_root.winfo_rooty() + (parent_root.winfo_height() - height) // 2
+        pos_x = max(0, min(x, self.winfo_screenwidth() - width - 16))
+        pos_y = max(0, min(y, self.winfo_screenheight() - height - 64))
         self.geometry(f"{width}x{height}+{pos_x}+{pos_y}")
 
         self.bind("<Escape>", lambda _: self._on_cancel())
@@ -193,8 +196,11 @@ class EventDialog(tk.Toplevel):
         container = ttk.Frame(self, style="Content.TFrame", padding=(24, 16))
         container.pack(fill=tk.BOTH, expand=True)
 
-        card = ttk.Frame(container, style="Card.TFrame", padding=(20, 16))
-        card.pack(fill=tk.BOTH, expand=True)
+        self._form_scroll = ScrollPanel(
+            container, style="CardInner.TFrame", background=COLOR_CARD_BG,
+            padding=(20, 16),
+        )
+        card = self._form_scroll.content
 
         # 1. Tên sự kiện
         title_box = ttk.Frame(card, style="CardInner.TFrame")
@@ -230,7 +236,7 @@ class EventDialog(tk.Toplevel):
         self._start_at_entry.pack(fill=tk.X, pady=(4, 2))
         ttk.Label(
             start_col,
-            text="YYYY-MM-DD HH:MM (vd: 2030-03-15 09:00)",
+            text="yyyy-mm-dd hh:mm",
             style="Status.TLabel",
             font=FONT_SMALL,
         ).pack(anchor=tk.W)
@@ -245,7 +251,7 @@ class EventDialog(tk.Toplevel):
         self._end_at_entry.pack(fill=tk.X, pady=(4, 2))
         ttk.Label(
             end_col,
-            text="YYYY-MM-DD HH:MM (vd: 2030-03-15 11:00)",
+            text="yyyy-mm-dd hh:mm",
             style="Status.TLabel",
             font=FONT_SMALL,
         ).pack(anchor=tk.W)
@@ -336,14 +342,20 @@ class EventDialog(tk.Toplevel):
             card,
             textvariable=self._error_var,
             style="FormError.TLabel",
-            wraplength=480,
             justify=tk.LEFT,
+        )
+        self._error_label.bind(
+            "<Configure>",
+            lambda event: self._error_label.configure(
+                wraplength=max(1, event.width - 2),
+            ),
         )
         self._error_label.pack(fill=tk.X, pady=(0, 4))
 
         # 8. Cụm nút thao tác
         btn_panel = ttk.Frame(container, style="Content.TFrame")
-        btn_panel.pack(fill=tk.X, pady=(8, 0))
+        btn_panel.pack(side=tk.BOTTOM, fill=tk.X, pady=(8, 0))
+        self._form_scroll.pack(fill=tk.BOTH, expand=True)
 
         self._btn_cancel = ttk.Button(
             btn_panel,
@@ -369,6 +381,15 @@ class EventDialog(tk.Toplevel):
         self._end_at_entry.bind("<Return>", lambda _: self._on_save())
         self._capacity_entry.bind("<Return>", lambda _: self._on_save())
         self._budget_entry.bind("<Return>", lambda _: self._on_save())
+        for field in (
+            self._title_entry, self._venue_combo, self._start_at_entry,
+            self._end_at_entry, self._capacity_entry, self._budget_entry,
+            self._desc_text, *status_box.winfo_children(),
+        ):
+            if isinstance(field, (ttk.Entry, ttk.Combobox, tk.Text)):
+                field.bind("<FocusIn>", self._form_scroll.reveal)
+            if not isinstance(field, tk.Text):
+                field.bind("<MouseWheel>", self._form_scroll.scroll)
 
     def _populate_venues(self, venues: list[Venue]) -> None:
         """Nạp danh sách địa điểm vào combobox."""

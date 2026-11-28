@@ -81,6 +81,11 @@ class RegistrationDialog(tk.Toplevel):
         self._populate_options(default_event_id)
         self._setup_window(parent)
 
+    def destroy(self) -> None:
+        super().destroy()
+        # Worker đọc sức chứa có thể còn giữ dialog sau khi cửa sổ đã đóng.
+        del self._event_var, self._attendee_var, self._event_info_var, self._error_var
+
     def _setup_window(self, parent: tk.Misc) -> None:
         self.transient(parent.winfo_toplevel())
         self.grab_set()
@@ -244,8 +249,9 @@ class RegistrationDialog(tk.Toplevel):
             if request == self._availability_request:
                 self._event_info_var.set(f"{summary} | Chưa tải được số chỗ")
 
+        service = self._service
         run_async(
-            self, lambda: self._service.get_availability(event.event_id),
+            self, lambda: service.get_availability(event.event_id),
             on_success, on_error,
         )
 
@@ -323,9 +329,10 @@ class RegistrationDialog(tk.Toplevel):
 
         event_id, attendee_id, notes = data
         self._set_loading(True)
+        service = self._service
 
         def task() -> Registration:
-            return self._service.register(event_id, attendee_id, notes)
+            return service.register(event_id, attendee_id, notes)
 
         def on_success(saved: Registration) -> None:
             if self._on_success:
