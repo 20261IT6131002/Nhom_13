@@ -8,7 +8,7 @@ from threading import Event as ThreadEvent
 import tkinter as tk
 from tkinter import ttk
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from event_manager.attendee import Attendee, AttendeeInput
@@ -131,6 +131,39 @@ class RegistrationWidgetTests(RegistrationGuiCase):
         self.service.get_availability.return_value = (2, 2)
         self.events.list_events.return_value = [self.event]
         self.attendees.list_attendees.return_value = [self.person]
+
+    def test_render_yields_and_cancels_old_rows_on_filter_or_close(self) -> None:
+        self.open_view()
+        self.wait_for_list()
+        rows = [replace(self.saved, registration_id=identity) for identity in range(101, 110)]
+        self.service.list_registrations.side_effect = [rows, [self.saved], rows]
+        source = "event_manager.ui.views.registration_view"
+
+        def complete(_widget, task, on_success, _on_error):
+            on_success(task())
+
+        with (
+            patch(source + ".ROWS_PER_BATCH", 2, create=True),
+            patch(source + ".run_async", side_effect=complete),
+        ):
+            self.view._btn_refresh.invoke()
+            self.assertEqual(self.row_ids(), [101, 102])
+            self.assertTrue(self.view._btn_add.instate(["disabled"]))
+            old_job = self.view._render_job
+            choose(self.view._status_combo, 1)
+            self.root.update()
+            self.assertEqual(self.row_ids(), [self.saved.registration_id])
+            self.assertIn("1 đăng ký", self.view._count_var.get())
+            self.assertIsNone(self.view._render_job)
+            self.assertNotIn(old_job, self.root.tk.splitlist(self.root.tk.call("after", "info")))
+
+            self.view._btn_refresh.invoke()
+            job_at_close = self.view._render_job
+            self.assertIsNotNone(job_at_close)
+            self.window._navigation_buttons["overview"].invoke()
+            self.root.update()
+            self.assertFalse(self.view.winfo_exists())
+            self.assertNotIn(job_at_close, self.root.tk.splitlist(self.root.tk.call("after", "info")))
 
     def test_empty_list_and_required_selections_via_save_button(self) -> None:
         self.open_view()

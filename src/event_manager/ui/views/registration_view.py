@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from itertools import islice
+
 from event_manager.auth_service import SESSION_ACCESS_ERRORS
 
 import tkinter as tk
@@ -45,6 +48,7 @@ FILTER_ALL_EVENTS: Final[str] = "Tất cả sự kiện"
 FILTER_ALL_ATTENDEES: Final[str] = "Tất cả người tham dự"
 FILTER_ALL_STATUSES: Final[str] = "Tất cả trạng thái"
 FILTER_ALL: Final[str] = FILTER_ALL_STATUSES
+ROWS_PER_BATCH = 500
 
 STATUS_FILTER_OPTIONS: Final[tuple[str, ...]] = (
     FILTER_ALL_STATUSES,
@@ -82,6 +86,7 @@ class RegistrationView(ttk.Frame):
         self._attendees_by_id: dict[int, Attendee] = {}
         self._selected_registration: Registration | None = None
         self._is_loading = False
+        self._render_job: str | None = None
         self._load_request: tuple[int | None, int | None, str | None] | None = (
             None
         )
@@ -383,6 +388,7 @@ class RegistrationView(ttk.Frame):
         if request == self._load_request:
             return
 
+        self._cancel_render()
         self._load_request = request
         self._is_loading = True
         self._set_ui_busy(True, allow_filtering=True)
@@ -450,9 +456,6 @@ class RegistrationView(ttk.Frame):
         ) -> None:
             if self._load_request is not request:
                 return
-            self._load_request = None
-            self._is_loading = False
-            self._set_ui_busy(False)
             (
                 registrations, events_map, attendees_map, checked_in_cnt,
                 unavailable,
@@ -462,12 +465,21 @@ class RegistrationView(ttk.Frame):
 
             # Cập nhật danh sách trong combobox lọc nếu chưa có
             self._update_filter_combos()
-            self._render_registrations(registrations, checked_in_cnt)
-            if unavailable:
-                self._count_var.set(
-                    f"{self._count_var.get()} · Chưa tải được "
-                    f"{', '.join(unavailable)}."
-                )
+
+            def finish() -> None:
+                self._load_request = None
+                self._is_loading = False
+                self._set_ui_busy(False)
+                self._update_action_buttons()
+                if unavailable:
+                    self._count_var.set(
+                        f"{self._count_var.get()} · Chưa tải được "
+                        f"{', '.join(unavailable)}."
+                    )
+
+            self._render_registrations(
+                registrations, checked_in_cnt, on_complete=finish,
+            )
 
         def on_error(exc: Exception) -> None:
             if self._load_request is not request:
@@ -533,10 +545,11 @@ class RegistrationView(ttk.Frame):
         combo.set(selected)
 
     def _render_registrations(
-        self, registrations: list[Registration], checked_in_cnt: int | None = None
+        self, registrations: list[Registration], checked_in_cnt: int | None = None,
+        *, on_complete: Callable[[], None] | None = None,
     ) -> None:
-        for item in self._tree.get_children():
-            self._tree.delete(item)
+        self._cancel_render()
+        self._tree.delete(*self._tree.get_children())
         self._registrations_by_id.clear()
         self._selected_registration = None
         self._update_action_buttons()
@@ -549,40 +562,47 @@ class RegistrationView(ttk.Frame):
         )
         if checked_in_cnt is not None:
             count_text += f" · Đã check-in: {checked_in_cnt} người"
-        self._count_var.set(count_text)
+        rows = iter(enumerate(registrations, start=1))
 
-        for idx, reg in enumerate(registrations, start=1):
-            self._registrations_by_id[reg.registration_id] = reg
+        def insert_batch() -> None:
+            self._render_job = None
+            index = 0
+            for index, registration in islice(rows, ROWS_PER_BATCH):
+                self._insert_registration_row(index, registration)
+            if index < total:
+                self._render_job = self.after(1, insert_batch)
+                return
+            self._count_var.set(count_text)
+            if on_complete is not None:
+                on_complete()
 
-            event = self._events_by_id.get(reg.event_id)
-            event_name = event.title if event else f"Sự kiện #{reg.event_id}"
+        insert_batch()
 
-            attendee = self._attendees_by_id.get(reg.attendee_id)
-            att_name = attendee.full_name if attendee else f"Người tham dự #{reg.attendee_id}"
+    def _insert_registration_row(self, index: int, reg: Registration) -> None:
+        self._registrations_by_id[reg.registration_id] = reg
+        event = self._events_by_id.get(reg.event_id)
+        attendee = self._attendees_by_id.get(reg.attendee_id)
+        self._tree.insert(
+            "", "end", iid=str(reg.registration_id),
+            values=(
+                index,
+                event.title if event else f"Sự kiện #{reg.event_id}",
+                attendee.full_name if attendee else f"Người tham dự #{reg.attendee_id}",
+                reg.registered_at.strftime("%Y-%m-%d %H:%M"),
+                REGISTRATION_STATUS_DISPLAY.get(reg.status, reg.status),
+                reg.check_in_at.strftime("%Y-%m-%d %H:%M") if reg.check_in_at else "-",
+            ),
+            tags=(reg.status,),
+        )
 
-            reg_time_str = reg.registered_at.strftime("%Y-%m-%d %H:%M")
-            check_in_str = (
-                reg.check_in_at.strftime("%Y-%m-%d %H:%M")
-                if reg.check_in_at
-                else "-"
-            )
-            status_text = REGISTRATION_STATUS_DISPLAY.get(reg.status, reg.status)
-            tag = reg.status
+    def _cancel_render(self) -> None:
+        if self._render_job is not None:
+            self.after_cancel(self._render_job)
+            self._render_job = None
 
-            self._tree.insert(
-                "",
-                "end",
-                iid=str(reg.registration_id),
-                values=(
-                    idx,
-                    event_name,
-                    att_name,
-                    reg_time_str,
-                    status_text,
-                    check_in_str,
-                ),
-                tags=(tag,),
-            )
+    def destroy(self) -> None:
+        self._cancel_render()
+        super().destroy()
 
     def _on_tree_select(self, _event: tk.Event[ttk.Treeview]) -> None:
         selected_items = self._tree.selection()
