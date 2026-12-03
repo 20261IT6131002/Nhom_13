@@ -16,17 +16,20 @@ Cấu hình: `.env.test`, độc lập hoàn toàn với `.env` của ứng dụ
 
 ## 1. Chuẩn bị file SQL trên máy
 
-Trong PowerShell:
+Mở PowerShell tại thư mục repository, nơi có `prepare_test_database.py`.
+Sau khi đã tạo `.venv` theo [README](../README.md), chạy:
 
 ```powershell
-Set-Location 'D:\Desktop\Nhom_13\Nhom_13'
-.\.venv\Scripts\python.exe prepare_test_database.py
+& .\.venv\Scripts\python.exe -X utf8 prepare_test_database.py
 ```
 
-Script chỉ ghi hai file, không kết nối MySQL:
+Script ghi ba file cục bộ, không kết nối MySQL:
 
 - `work/mysql-test/create_schema.sql`: sao chép schema hiện tại, đổi tên
-  database sang `event_management_test`, giữ nguyên toàn bộ định nghĩa bảng.
+  database sang `event_management_test`, giữ nguyên định nghĩa chín bảng
+  của 001 và áp dụng 002 để tạo bảng `accounts`.
+- `work/mysql-test/migrate_accounts.sql`: áp dụng riêng 002 cho database
+  test đang có đủ chín bảng cũ và chưa có `accounts`.
 - `work/mysql-test/grant_test_user.sql`: cấp bốn quyền dữ liệu trên từng bảng
   của database test, không cấp quyền trên database chính.
 
@@ -41,23 +44,26 @@ tài khoản và cấp quyền. Người quản trị nhập mật khẩu trực
 không gửi mật khẩu quản trị/root qua chat và không ghi vào script.
 Nếu bạn không có tài khoản đủ quyền, nhờ người quản trị thực hiện bước 2–3.
 
-Lệnh dưới đây dùng `mysql.exe` trong PATH. Nếu PowerShell báo không tìm thấy,
-mở Command Prompt tại thư mục `bin` chứa `mysql.exe` của bản MySQL đang dùng
-và chạy cùng lệnh với đường dẫn SQL tuyệt đối bên dưới.
-
-Trong PowerShell, chạy ở chế độ đọc file SQL; `cmd /c` chỉ để hỗ trợ dấu `<`:
+Giữ PowerShell tại thư mục repository để `SOURCE` tìm đúng file tương đối.
+Nếu `mysql.exe` chưa có trong PATH, đặt `$mysql` thành đường dẫn tệp
+thực thi trên máy và thay `mysql.exe` trong lệnh bằng `& $mysql`.
 
 ```powershell
-cmd /c 'mysql --protocol=TCP --host=127.0.0.1 --port=3306 --user=TEN_QUAN_TRI --password --default-character-set=utf8mb4 < "D:\Desktop\Nhom_13\Nhom_13\work\mysql-test\create_schema.sql"'
-$LASTEXITCODE
+mysql.exe --no-defaults --protocol=TCP --host=127.0.0.1 --port=3306 --user=TEN_QUAN_TRI --password --default-character-set=utf8mb4
 ```
 
-Kết quả cần là mã `0`. Không thêm `--force`: nếu script lỗi, dừng lại và
-kiểm tra thông báo, không tiếp tục cấp quyền/chạy test. Nếu database đã tồn
-tại, giữ nguyên và kiểm tra nó trước; không tự xóa để chạy lại hướng dẫn.
+Trong MySQL, xác minh đúng instance và xác nhận database test chưa tồn tại:
 
-Nếu dùng Command Prompt thay cho PowerShell, bỏ phần `cmd /c` và dấu nháy
-đơn bao quanh lệnh; kiểm tra kết quả bằng `echo %ERRORLEVEL%`.
+```sql
+SELECT @@server_uuid, @@port;
+SELECT SCHEMA_NAME FROM information_schema.SCHEMATA
+WHERE SCHEMA_NAME = 'event_management_test';
+```
+
+Khi truy vấn trả 0 dòng và đúng instance, chạy
+`SOURCE work/mysql-test/create_schema.sql;`. Sau khi chạy, kiểm tra
+`SELECT DATABASE();` và danh sách 10 bảng ở bước 3. Dừng nếu có lỗi.
+Không thêm `--force` hay tự xóa database đang có để chạy lại hướng dẫn.
 
 ## 3. Tạo tài khoản test và cấp quyền
 
@@ -87,13 +93,13 @@ hoặc dùng lại tài khoản có quyền rộng hơn hướng dẫn.
 Sau khi tạo tài khoản thành công:
 
 ```sql
-SOURCE D:/Desktop/Nhom_13/Nhom_13/work/mysql-test/grant_test_user.sql;
+SOURCE work/mysql-test/grant_test_user.sql;
 SHOW GRANTS FOR 'event_test'@'localhost';
 EXIT;
 ```
 
 Quyền mong đợi: `USAGE ON *.*` (không cấp quyền dữ liệu toàn cục) và
-`SELECT, INSERT, UPDATE, DELETE` trên từng bảng trong 9 bảng test. Không có
+`SELECT, INSERT, UPDATE, DELETE` trên từng bảng trong 10 bảng test. Không có
 quyền CREATE/DROP/ALTER/GRANT OPTION, không có role, không có quyền trên
 `event_management`. Không cần `FLUSH PRIVILEGES` khi dùng CREATE USER/GRANT.
 
@@ -107,7 +113,6 @@ thông thường. Bộ kiểm tra chủ động từ chối quyền `database.*`
 Quay lại PowerShell ở thư mục dự án:
 
 ```powershell
-Set-Location 'D:\Desktop\Nhom_13\Nhom_13'
 if (-not (Test-Path .env.test)) {
     Copy-Item .env.test.example .env.test
 }
@@ -156,7 +161,7 @@ Bộ kiểm tra từ chối trước khi bắt đầu transaction ghi nếu:
 - `SELECT DATABASE()` không trả đúng tên database test.
 - `CURRENT_USER()` không phải `event_test@localhost`, hoặc có role đang hoạt động.
 - `SHOW GRANTS` có quyền rộng hơn danh sách cho phép, role, hoặc thiếu quyền.
-- Schema test không có đúng 9 tên bảng dự kiến.
+- Schema test không có đúng 10 tên bảng dự kiến.
 
 Identity và quyền được kiểm tra trên từng connection, kể cả connection dùng
 để dọn fixture. Không bỏ kiểm tra để chạy với tài khoản quản trị.
@@ -208,13 +213,11 @@ tự xóa dữ liệu của lần chạy khác hoặc dữ liệu bạn nhập t
 Unit test thường vẫn không kết nối database:
 
 ```powershell
-$env:PYTHONPATH = "$PWD\src"
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+& .\.venv\Scripts\python.exe -X utf8 run_all_tests.py --group unit
 ```
 
-Thư mục integration không có `__init__.py`, nên lệnh trên không tự chạy test
-ghi. Nếu trực tiếp discover thư mục integration, lớp test cũng bị skip trừ khi
-runner đã truyền client kiểm thử sau preflight.
+Nhóm `unit` chỉ tải các test không cần database. Dùng runner integration
+ở trên để thực thi các test ghi sau preflight.
 
 ## Kết quả xác minh Phase 1C.1
 

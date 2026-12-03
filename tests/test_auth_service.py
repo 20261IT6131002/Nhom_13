@@ -90,6 +90,58 @@ class BootstrapScriptTests(TestCase):
         )
         output = self.output.getvalue() + self.stderr.getvalue()
         self.assertNotIn(PASSWORD, output)
+        self.assertIn(f"Mật khẩu: {len(PASSWORD)} ký tự.", output)
+        self.assertIn(f"Nhập lại mật khẩu: {len(PASSWORD)} ký tự.", output)
+
+    def test_visible_mode_reads_both_fields_and_reports_their_lengths(self):
+        password = "ề" * 15 + "!"
+        repeated = password + " "
+        sys.argv.append("--show-password")
+        with (
+            patch.object(sys.stdin, "isatty", return_value=True),
+            patch.object(sys.stdout, "isatty", return_value=True),
+            patch("builtins.input", side_effect=[
+                "event_management_test", "admin", "a@example.invalid", "Admin",
+                password, repeated,
+            ]) as read,
+            patch.object(bootstrap_admin, "getpass") as hidden,
+        ):
+            self.assertEqual(bootstrap_admin.main(), 0)
+        hidden.assert_not_called()
+        self.assertEqual(
+            [call.args for call in read.call_args_list[-2:]],
+            [("Mật khẩu: ",), ("Nhập lại mật khẩu: ",)],
+        )
+        self.bootstrap.assert_called_once_with(
+            self.client, "admin", "a@example.invalid", "Admin", password, repeated,
+        )
+        output = self.output.getvalue()
+        self.assertIn("Mật khẩu: 16 ký tự.", output)
+        self.assertIn("Nhập lại mật khẩu: 17 ký tự.", output)
+        self.assertNotIn(password, output)
+
+    def test_visible_mode_refuses_redirected_output_before_reading(self):
+        sys.argv.append("--show-password")
+        with (
+            patch.object(sys.stdin, "isatty", return_value=True),
+            patch("builtins.input") as read,
+        ):
+            self.assertEqual(bootstrap_admin.main(), 2)
+        read.assert_not_called()
+        self.client.inspect.assert_not_called()
+
+    def test_windows_hidden_input_combines_utf16_pairs_before_validation(self):
+        entered = "a" * 15 + "\ud83d\ude00"
+        with self.assertRaises(AccountValidationError):
+            hash_password(entered)
+        with (
+            patch.object(sys, "platform", "win32"),
+            patch.object(bootstrap_admin, "getpass", return_value=entered),
+        ):
+            password = bootstrap_admin.read_password("Mật khẩu", visible=False)
+        self.assertEqual(password, "a" * 15 + "\U0001f600")
+        self.assertTrue(verify_password(password, hash_password(password)))
+        self.assertIn("Mật khẩu: 16 ký tự.", self.output.getvalue())
 
     def test_refuses_wrong_database_and_terminal_without_hidden_input(self):
         self.client.inspect.return_value.database_name = "event_management"

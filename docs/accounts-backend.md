@@ -29,6 +29,78 @@ test cần thêm DELETE để dọn fixture. Tài khoản chuẩn bị schema c�
 tạo bảng và REFERENCES trên bảng cha. Không cấp quyền DDL cho ứng dụng
 hoặc runner.
 
+### Nâng cấp database đang sử dụng
+
+Phạm vi của lần nâng cấp là `event_management` hiện có chín bảng
+trên cổng 3306. Người vận hành phê duyệt lịch ngừng ghi và đích
+sao lưu trước khi thực hiện. Đóng ứng dụng và tạm dừng các công
+việc ghi, gửi email hoặc thay đổi schema cho đến khi đối chiếu
+sau migration. Kiểm tra listener hiện tại, rồi xác nhận
+`@@server_uuid`, `@@port`, `@@datadir`, `DATABASE()` và
+`CURRENT_USER()` qua kết nối TCP đã chỉ rõ đích. Ghi số dòng và
+checksum của từng bảng cũ. Kiểm tra đủ chín bảng InnoDB, cột
+`attendees.attendee_id` và xác nhận `accounts` chưa tồn tại.
+
+Người quản trị xác nhận phạm vi backup gồm đủ bảng, view, trigger,
+routine và event hiện có. Nếu xác nhận schema chỉ có chín bảng
+InnoDB như migration 001, dùng bản dump dưới đây với tài khoản
+đọc đủ chín bảng. Nếu có thêm đối tượng, điều chỉnh phạm vi và
+quyền trước khi chạy. Tạo thư mục backup ngoài repository, chỉ
+cấp quyền đọc cho người vận hành. Dump có thể chứa dữ liệu thật.
+
+```powershell
+$dumpTool = 'C:/Program Files/MySQL/MySQL Server 26.7/bin/mysqldump.exe'
+$backupAccount = Read-Host 'Tên tài khoản MySQL được phép sao lưu'
+$backupFolder = Read-Host 'Đường dẫn tuyệt đối tới thư mục backup riêng'
+if (-not (Test-Path -LiteralPath $backupFolder -PathType Container)) {
+    throw 'Chưa có thư mục backup riêng.'
+}
+$backup = Join-Path $backupFolder ("event_management-before-002-{0}.sql" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+if (Test-Path -LiteralPath $backup) { throw 'Tệp backup đã tồn tại.' }
+& $dumpTool --no-defaults --no-login-paths --protocol=TCP --host=127.0.0.1 --port=3306 `
+    --ssl-mode=REQUIRED "--user=$backupAccount" --password --default-character-set=utf8mb4 `
+    --single-transaction --no-tablespaces --set-gtid-purged=OFF --skip-lock-tables `
+    --skip-add-drop-table --skip-add-locks --skip-triggers --skip-routines --skip-events `
+    "--result-file=$backup" event_management
+if ($LASTEXITCODE -ne 0) { throw 'mysqldump thất bại. Dừng trước migration.' }
+if ((Get-Item -LiteralPath $backup).Length -eq 0 -or
+    -not (Get-Content -LiteralPath $backup -Tail 5 | Select-String '^-- Dump completed')) {
+    throw 'Dump thiếu nội dung hoặc dấu kết thúc. Dừng trước migration.'
+}
+Get-FileHash -LiteralPath $backup -Algorithm SHA256
+```
+
+Lưu exit code, dung lượng và SHA-256 cạnh tệp backup. Kiểm tra
+dump có đủ chín định nghĩa bảng bằng cách chỉ in tên bảng, không
+in bản ghi. Nếu thấy sai đích, backup thiếu hoặc checksum thay
+đổi khi vẫn đang ngừng ghi, dừng trước DDL.
+[Tài liệu mysqldump](https://dev.mysql.com/doc/refman/26.10/en/mysqldump.html).
+
+Sau khi backup đạt, dùng tài khoản migration non-root có quyền
+CREATE cần thiết và REFERENCES trên `attendees`. Chọn rõ
+`--database=event_management`, xác nhận lại đích trong phiên SQL,
+rồi chạy riêng `SOURCE sql/002_create_accounts.sql` từ thư mục
+repository. Đối chiếu định nghĩa `accounts` với 002 và kiểm tra
+chín bảng cũ giữ nguyên số dòng và checksum. Người quản trị cấp
+riêng SELECT, INSERT, UPDATE trên `accounts` cho đúng tài khoản
+ứng dụng hiện có, rồi thu hồi quyền migration tạm. Chạy
+`check_database.py` bằng tài khoản ứng dụng trước khi Bootstrap
+Admin và khởi động giao diện.
+
+Nếu tài khoản ứng dụng đang có DML trên `event_management.*`,
+quyền đó cũng áp dụng cho bảng mới. Trong thời gian ngừng ghi,
+cấp quyền tương đương theo từng bảng trong chín bảng cũ, cấp
+SELECT, INSERT, UPDATE riêng trên `accounts`, rồi thu hồi grant
+cấp schema. Đối chiếu các grant thực tế trước khi mở ứng dụng.
+
+Nếu 002 thành công nhưng cấp quyền thất bại, giữ bảng mới, kiểm
+tra lại tài khoản đích và xử lý quyền trước khi mở ứng dụng.
+Nếu dữ liệu hoặc schema sau migration lệch mốc, giữ trạng thái
+ngừng ghi và bảo toàn backup cùng dữ liệu hiện tại. Chỉ phục hồi
+sau khi xác nhận nguyên nhân, phạm vi và đích phục hồi. DDL đã
+commit không thể hoàn tác bằng `ROLLBACK`.
+[Tài liệu MySQL về DDL](https://dev.mysql.com/doc/refman/26.10/en/atomic-ddl.html).
+
 ### Chuẩn bị MySQL test
 
 Chạy `python prepare_test_database.py`. File
@@ -96,8 +168,11 @@ email hoặc xóa hồ sơ đã liên kết. Lịch sử gửi thư giữ nguyê
 
 Người vận hành chạy `python bootstrap_admin.py --database event_management`
 sau khi được phê duyệt triển khai schema. Lệnh đối chiếu `DB_NAME`, database
-thực tế và danh sách bảng. Nhập lại tên đích và dùng `getpass` nhập mật
-khẩu hai lần. Lệnh dừng nếu terminal không hỗ trợ nhập kín. Khóa MySQL theo
+thực tế và danh sách bảng. Nhập lại tên đích rồi nhập mật khẩu hai
+lần. CLI ẩn nội dung theo mặc định và báo số ký tự sau mỗi lần nhập.
+Nếu cần, thêm `--show-password` để terminal tương tác hiện cả hai
+trường. Chỉ dùng tùy chọn này khi transcript đã tắt. Lệnh dừng nếu
+terminal không hỗ trợ chế độ đã chọn. Khóa MySQL theo
 schema giữ đến khi transaction hoàn tất và kết nối đóng, nên hai lệnh
 bootstrap được tuần tự hóa. Mọi Admin hiện có, kể cả đã khóa, đều chặn
 khởi tạo lần nữa.

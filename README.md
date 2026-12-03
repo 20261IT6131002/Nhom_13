@@ -1,7 +1,7 @@
 # Nhom_13
 Ứng dụng Quản lý Sự kiện với Tkinter và MySQL
 
-## Trạng thái hiện tại - Phase 1L.5
+## Tổng quan sản phẩm
 
 Ứng dụng mở tại màn hình đăng nhập. Admin vào Dashboard và có mục
 Quản lý tài khoản để tìm kiếm, lọc, xem chi tiết, khóa và mở khóa.
@@ -47,41 +47,170 @@ vi lọc và định nghĩa chỉ số.
 Tổng quan, Tài chính và Báo cáo sự kiện. Bộ lọc ở hai tab đầu dùng ngày
 bắt đầu sự kiện. Tab Báo cáo sự kiện có bộ chọn riêng.
 
+### Tài liệu cho báo cáo bài tập lớn
+
+| Nội dung | Mô tả |
+| --- | --- |
+| Chức năng Admin | Quản lý tài khoản, địa điểm, sự kiện, người tham dự, đăng ký và check-in, chi phí, tài trợ, email và báo cáo. |
+| Chức năng User | Khám phá sự kiện công khai, đăng ký, hủy, đăng ký lại, xem lịch sử, cập nhật hồ sơ và đổi mật khẩu. |
+| Kiến trúc | Launcher và bộ điều phối phiên mở View Tkinter. View chuyển thao tác cho Service. Repository thực thi SQL có tham số. Service điều phối transaction và quyền truy cập. Worker xử lý I/O và trả kết quả về luồng giao diện. |
+| Công nghệ | Python, Tkinter/ttk, MySQL/InnoDB, MySQL Connector/Python, python-dotenv, unittest và Git. |
+| Cơ sở dữ liệu | 10 bảng. Địa điểm có nhiều sự kiện. Sự kiện và người tham dự liên kết qua đăng ký. Sự kiện liên kết với chi phí, tài trợ và lịch sử email. Tài khoản User liên kết với hồ sơ người tham dự. |
+| Nghiệm thu | Integration MySQL riêng đạt 90/90. Hồi quy đạt 536/536 gồm 196 unit, 90 integration MySQL, 150 GUI component, 56 GUI flow mock và 44 GUI flow MySQL. |
+
+[Thiết kế cơ sở dữ liệu](docs/database-design.md) · [ERD](docs/erd.md) · [Kết quả nghiệm thu](docs/installation-validation.md#kết-quả-trên-mysql-cô-lập-và-đề-xuất-nghiệm-thu)
+
 ## Yêu cầu môi trường
 
-- Windows 10/11.
-- Python 3.11 trở lên. Bản cài Python trên Windows cần bao gồm Tkinter.
+- Windows có phiên desktop, Git, Python và bản cài Python có Tcl/Tk.
+- MySQL Server và MySQL Command Line Client (`mysql.exe`). Schema yêu cầu
+  MySQL thực thi CHECK và hỗ trợ collation `utf8mb4_0900_ai_ci`.
+- Môi trường đã chạy trong Phase 1K.3A là Windows 11, Python 3.14.5 và
+  MySQL 26.7.0 có sẵn. Mức hỗ trợ cú pháp là Python 3.11 trở lên.
+  Xem [kết quả và giới hạn nghiệm thu](docs/installation-validation.md).
 
 ## Chuẩn bị môi trường
 
-Mở PowerShell tại thư mục dự án và chạy:
+Trên máy mới, cài Python từ [python.org](https://www.python.org/downloads/windows/)
+với Tcl/Tk, và cài [MySQL Community Server](https://dev.mysql.com/downloads/mysql/)
+cùng MySQL Client. Khởi động dịch vụ MySQL theo trình cài đặt. Mở PowerShell
+tại thư mục bạn muốn chứa mã nguồn và chạy:
 
 ```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+git clone https://github.com/20261IT6131002/Nhom_13.git
+Set-Location Nhom_13
+py -0p
+py -3.14 --version
+py -3.14 -m venv .venv
+$python = Join-Path $PWD '.venv\Scripts\python.exe'
+& $python --version
+& $python -X utf8 -m pip --version
+& $python -X utf8 -m pip install --progress-bar off -r requirements.txt
+& $python -X utf8 -m pip check
+& $python -X utf8 -m tkinter
 ```
 
-Lệnh trên cài MySQL Connector/Python và `python-dotenv` theo phiên bản đã cố
-định trong `requirements.txt`.
+Nếu máy đã nhận đúng `python.exe` qua PATH, có thể dùng
+`python -m venv .venv` sau khi kiểm tra `python --version`. Nếu `py`
+và `python` đều chưa tìm được bản cài, dùng `& $pythonCaiDat -m venv .venv`
+với `$pythonCaiDat` là đường dẫn `python.exe` bạn chọn trên máy.
+Gọi trực tiếp Python trong `venv` giúp chạy cả khi PowerShell chặn
+`Activate.ps1`. Chế độ UTF-8 hỗ trợ log pip khi đường dẫn có chữ tiếng
+Việt. Đóng cửa sổ demo Tkinter sau khi xác nhận Tcl/Tk hoạt động.
+
+### Chuẩn bị MySQL cho lần cài mới
+
+Các lệnh này dành cho người vận hành trên instance cài mới đã xác nhận.
+Nếu đã có database dự án, xem [quy trình sao lưu và nâng cấp](docs/accounts-backend.md#nâng-cấp-database-đang-sử-dụng).
+Từ thư mục repository, người vận hành đăng nhập bằng tài khoản quản trị
+được cấp phép và nhập mật khẩu tại dấu nhắc:
+
+```powershell
+mysql.exe --no-defaults --protocol=TCP --host=127.0.0.1 --port=3306 --user=TEN_QUAN_TRI --password --default-character-set=utf8mb4
+```
+
+Nếu `mysql.exe` chưa có trong PATH, đặt `$mysql` thành đường dẫn tới
+tệp thực thi trên máy và thay `mysql.exe` trong lệnh bằng `& $mysql`.
+Trong MySQL, kiểm tra `@@server_uuid` và xác nhận truy vấn kiểm tra schema
+trả 0 dòng. Sau đó thực thi từng bước, dừng nếu có lỗi:
+
+```sql
+SELECT @@server_uuid, @@port;
+SELECT SCHEMA_NAME FROM information_schema.SCHEMATA
+WHERE SCHEMA_NAME = 'event_management';
+SOURCE sql/001_create_schema.sql;
+SELECT DATABASE();
+SHOW FULL TABLES WHERE Table_type = 'BASE TABLE';
+SOURCE sql/002_create_accounts.sql;
+SHOW FULL TABLES WHERE Table_type = 'BASE TABLE';
+```
+
+Sau 001 cần đúng database `event_management` và 9 bảng. Sau 002 cần
+10 bảng. DDL MySQL đã thành công có thể tồn tại dù lệnh tiếp theo thất
+bại. Khi lỗi, xác minh bảng nào đã tạo trước khi quyết định xử lý.
+
+Người vận hành tạo tài khoản riêng và cấp quyền theo từng bảng. Mật khẩu
+ngẫu nhiên chỉ được đọc trên máy và lưu vào `.env` cục bộ:
+
+```sql
+CREATE USER 'event_app'@'localhost' IDENTIFIED BY RANDOM PASSWORD;
+GRANT SELECT, INSERT, UPDATE ON `event_management`.`accounts` TO 'event_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON `event_management`.`registrations` TO 'event_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON `event_management`.`email_logs` TO 'event_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `event_management`.`attendees` TO 'event_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `event_management`.`events` TO 'event_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `event_management`.`venues` TO 'event_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `event_management`.`expense_categories` TO 'event_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `event_management`.`expenses` TO 'event_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `event_management`.`sponsors` TO 'event_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `event_management`.`sponsorships` TO 'event_app'@'localhost';
+SHOW GRANTS FOR 'event_app'@'localhost';
+```
+
+Tạo `.env` theo mục cấu hình bên dưới và kiểm tra kết nối. Khi
+`check_database.py` trả mã 0, người vận hành khởi tạo Admin đầu tiên
+từ terminal có hỗ trợ nhập mật khẩu kín:
+
+```powershell
+& .\.venv\Scripts\python.exe -X utf8 check_database.py
+& .\.venv\Scripts\python.exe -X utf8 bootstrap_admin.py --database event_management
+```
+
+`bootstrap_admin.py` kiểm tra database đích, yêu cầu nhập lại tên
+database và chặn khi đã có Admin. Đăng nhập vào ứng dụng bằng tài khoản
+vừa tạo. Có thể để trống SMTP khi chỉ cài và kiểm tra giao diện.
+
+Mặc định cả hai lần nhập mật khẩu đều ẩn. Sau mỗi lần nhấn Enter,
+CLI báo số ký tự đã nhận. Nếu cần nhìn rõ nội dung đang gõ, thêm
+`--show-password` trong PowerShell tương tác, tắt transcript trước
+khi chạy. Mật khẩu cần đúng 15–128 ký tự Unicode và hai lần nhập
+phải khớp, kể cả khoảng trắng.
 
 ## Chạy ứng dụng
 
-Cách nhanh nhất trên Windows:
+Cách chạy hằng ngày trên Windows. Bật dịch vụ MySQL nếu dịch vụ
+chưa chạy, mở PowerShell tại thư mục dự án rồi chạy:
 
 ```powershell
 .\run.bat
 ```
 
-Hoặc, sau khi đã kích hoạt môi trường ảo:
+Hoặc gọi trực tiếp interpreter trong môi trường ảo:
 
 ```powershell
-python main.py
+& .\.venv\Scripts\python.exe -X utf8 main.py
 ```
 
 Sau khi đăng nhập Admin, cửa sổ chính hiển thị các mục Tổng quan, Sự kiện,
 Địa điểm, Người tham dự, Đăng ký / Check-in, Quản lý chi phí, Quản lý tài trợ,
 Quản lý email và Quản lý tài khoản.
+
+Thành viên cài trên máy riêng cần làm theo thứ tự: tạo venv và
+cài dependency, tạo schema và tài khoản MySQL riêng, điền cấu
+hình cục bộ, chạy `check_database.py`, rồi Bootstrap Admin.
+Nếu dùng database nhóm đã có Admin, hãy dùng tài khoản hiện
+có hoặc tự đăng ký User. Mỗi thành viên giữ cấu hình riêng và
+có thể dùng các địa chỉ `example.invalid` khi trình diễn cục bộ.
+
+### Sử dụng lần đầu
+
+- Admin tạo địa điểm, thêm sự kiện và chuyển sang **Đã lên lịch**
+  để người tham gia có thể tìm và đăng ký.
+- Người tham gia đăng ký tài khoản, đăng nhập và chọn sự kiện trong
+  **Khám phá sự kiện**. Mục **Sự kiện của tôi** hiển thị đăng ký
+  hiện có. Admin có thể đối chiếu tại **Đăng ký / Check-in**.
+- Khi trình diễn, có thể tạo địa điểm **[Demo] Hội trường Mùa Thu**
+  và sự kiện **[Demo] Ngày hội Công nghệ**, đặt giờ bắt đầu trong
+  tương lai và sức chứa phù hợp với địa điểm. Dùng hồ sơ giả lập
+  với email thuộc `example.invalid`. Chỉ thêm dữ liệu demo vào
+  database đang sử dụng khi người quản trị đã đồng ý. Để trống
+  SMTP nếu buổi trình diễn chỉ dùng giao diện.
+
+Với bộ dữ liệu đã chuẩn bị trên máy triển khai, tìm theo **[Demo Nhóm 13]**.
+Mở **Ngày hội Công nghệ** để xem đăng ký, chi phí, tài trợ và báo cáo.
+**Hội thảo Kết nối sinh viên** có lịch sử check-in minh họa. Trong
+**Quản lý email**, các dòng có tiêu đề **[Mô phỏng, không gửi]** là
+kết quả mô phỏng cục bộ. Chọn **Xem trước** để trình bày nội dung thư.
 
 ## Cấu hình kết nối MySQL
 
@@ -97,17 +226,18 @@ if (-not (Test-Path .env)) {
 Sau đó điền `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` và `DB_PASSWORD` trong
 file `.env` cục bộ. File này đã được Git bỏ qua và không được commit.
 
-Không sử dụng tài khoản `root`. Nhờ người quản trị MySQL tạo một tài khoản riêng
-cho ứng dụng và chỉ cấp các quyền `SELECT`, `INSERT`, `UPDATE`, `DELETE` trên
-`event_management.*`. Tài khoản ứng dụng không cần quyền `CREATE`, `ALTER`,
-`DROP` hoặc `GRANT`.
+Dùng tài khoản ứng dụng riêng với quyền theo từng bảng như mục Chuẩn bị
+MySQL. Nếu báo thiếu cấu hình, kiểm tra tên tệp `.env` và hai trường
+`DB_USER`, `DB_PASSWORD`. Nếu báo lỗi kết nối hoặc thiếu bảng, kiểm tra
+dịch vụ MySQL, host/port và kết quả `check_database.py` trước khi chạy
+bootstrap. Tài khoản `root` bị cấu hình ứng dụng từ chối.
 
 ## Kiểm tra kết nối database
 
 Sau khi đã cài dependency và cấu hình `.env`, chạy:
 
 ```powershell
-python check_database.py
+& .\.venv\Scripts\python.exe -X utf8 check_database.py
 ```
 
 Chương trình chỉ thực hiện `SELECT VERSION(), DATABASE()` và truy vấn tên bảng
@@ -148,10 +278,10 @@ không tồn tại sẽ được chuyển thành thông báo tiếng Việt, kh�
 
 ## Chạy kiểm thử
 
-Sau khi kích hoạt môi trường ảo, chạy toàn bộ bộ kiểm thử hồi quy bằng một lệnh:
+Từ thư mục repository, chạy toàn bộ bộ kiểm thử hồi quy bằng một lệnh:
 
 ```powershell
-python run_all_tests.py
+& .\.venv\Scripts\python.exe -X utf8 run_all_tests.py
 ```
 
 Cần Python có Tcl/Tk hoạt động và MySQL đang chạy với cấu hình riêng
@@ -199,8 +329,8 @@ Có thể chạy riêng unit test và test thành phần GUI hiện có bằng l
 Nhóm này không cần database thật:
 
 ```powershell
-$env:PYTHONPATH = "$PWD\src"
-python -m unittest discover -s tests -v
+& .\.venv\Scripts\python.exe -X utf8 run_all_tests.py --group unit
+& .\.venv\Scripts\python.exe -X utf8 run_all_tests.py --group gui_components
 ```
 
 Các test kiểm tra cấu hình, chuyển đổi lỗi connector, đóng connection/cursor
