@@ -71,6 +71,46 @@ bắt đầu sự kiện. Tab Báo cáo sự kiện có bộ chọn riêng.
 
 ## Chuẩn bị môi trường
 
+### Cài lần đầu bằng setup.bat
+
+1. Cài [Python cho Windows](https://www.python.org/downloads/windows/) kèm
+   Tcl/Tk. Nếu có lựa chọn **Add Python to PATH**, hãy bật. Cài
+   [MySQL Community Server](https://dev.mysql.com/downloads/mysql/) và
+   bật dịch vụ MySQL. Nhớ mật khẩu quản trị đã đặt khi cài MySQL.
+2. Tải mã nguồn hoặc ZIP, **giải nén** vào thư mục riêng rồi nhấn đúp
+   **setup.bat**. Chờ cài thư viện. Khi được hỏi cổng MySQL và tên tài
+   khoản quản trị, nhấn Enter nếu dùng cổng `3306` và tài khoản `root`.
+   Nhập mật khẩu MySQL trực tiếp trong cửa sổ. Trong chế độ ẩn,
+   ký tự không xuất hiện khi gõ.
+3. Khi Bootstrap hỏi tên database, nhập `event_management`. Điền tên
+   đăng nhập, email, họ tên và mật khẩu Admin của ứng dụng. Mật khẩu
+   Admin cần 15–128 ký tự. Nếu muốn demo tiếng Việt, nhập **c** khi
+   được hỏi. Nhấn Enter để mở ứng dụng, rồi đăng nhập Admin vừa tạo.
+4. Những lần sau, bật MySQL nếu cần và nhấn đúp **run.bat**.
+
+Setup tạo `.venv`, cài `requirements.txt`, xác minh MySQL cục bộ,
+chạy 001–002 cho database mới và tạo `event_app@localhost` với
+quyền theo từng bảng. Tài khoản quản trị MySQL dùng ở bước cài đặt.
+Mật khẩu của tài khoản ứng dụng được tạo ngẫu nhiên và chỉ lưu
+trong `.env` cục bộ. Giữ tệp này trên máy của bạn.
+
+Nếu đã có `.env`, setup sẽ kiểm tra kết nối và giữ nguyên tệp.
+Nếu database hoặc `event_app@localhost` đã có mà thiếu `.env`,
+setup dừng. Hãy điền cấu hình bằng tài khoản ứng dụng đã có rồi
+chạy lại. Với database chín bảng hoặc cài dở, xem
+[hướng dẫn sao lưu và nâng cấp](docs/accounts-backend.md#nâng-cấp-database-đang-sử-dụng)
+để kiểm tra trạng thái trước khi chạy SQL. Nếu dừng giữa 001–002
+hoặc cấp quyền, có thể đã có một phần schema trên MySQL. Giữ dữ
+liệu hiện có và xử lý đúng bước còn thiếu bằng hướng dẫn thủ công.
+
+Demo chỉ được thêm khi các bảng nghiệp vụ đều rỗng. Có thể chọn
+demo khi chạy lại setup. Tìm `[Demo Nhóm 13]` để xem sự kiện,
+đăng ký, check-in, chi phí, tài trợ và lịch sử email mô phỏng.
+Demo dùng địa chỉ `example.invalid` và không gửi email thật.
+Để thử vai trò User, đăng ký tài khoản ngay trên màn hình đăng nhập.
+
+### Cài thủ công khi cần
+
 Trên máy mới, cài Python từ [python.org](https://www.python.org/downloads/windows/)
 với Tcl/Tk, và cài [MySQL Community Server](https://dev.mysql.com/downloads/mysql/)
 cùng MySQL Client. Khởi động dịch vụ MySQL theo trình cài đặt. Mở PowerShell
@@ -98,7 +138,7 @@ Gọi trực tiếp Python trong `venv` giúp chạy cả khi PowerShell chặn
 `Activate.ps1`. Chế độ UTF-8 hỗ trợ log pip khi đường dẫn có chữ tiếng
 Việt. Đóng cửa sổ demo Tkinter sau khi xác nhận Tcl/Tk hoạt động.
 
-### Chuẩn bị MySQL cho lần cài mới
+#### Chuẩn bị MySQL cho lần cài mới
 
 Các lệnh này dành cho người vận hành trên instance cài mới đã xác nhận.
 Nếu đã có database dự án, xem [quy trình sao lưu và nâng cấp](docs/accounts-backend.md#nâng-cấp-database-đang-sử-dụng).
